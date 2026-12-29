@@ -1,0 +1,161 @@
+name: BE5000 ARMv7 OpenWrt APK build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - w1700k-apk-build
+    paths:
+      - ".github/workflows/be5000-armv7-apk.yml"
+      - "cmd/**"
+      - "internal/**"
+      - "pkg/**"
+      - "go.mod"
+      - "go.sum"
+      - "packaging/openwrt/**"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: BE5000 ARMv7 (apk arch armel)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          ref: w1700k-apk-build
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build static ARMv7 binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 \
+            go build -trimpath \
+              -ldflags="-s -w -buildid= -X main.version=0.0.0" \
+              -o dist/openwrt-presence-agent \
+              ./cmd/openwrt-presence-agent
+          file dist/openwrt-presence-agent
+          readelf -h dist/openwrt-presence-agent
+          readelf -h dist/openwrt-presence-agent | grep -q 'Machine:.*ARM'
+          if readelf -l dist/openwrt-presence-agent | grep -q 'INTERP'; then
+            echo "unexpected dynamic interpreter in static ARM binary" >&2
+            exit 1
+          fi
+          if readelf -d dist/openwrt-presence-agent 2>&1 | grep -q 'NEEDED'; then
+            echo "unexpected shared-library dependency" >&2
+            exit 1
+          fi
+          sha256sum dist/openwrt-presence-agent
+
+      - name: Install verified apk-tools 3 host binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="3.0.11-r0"
+          base="https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          mkdir -p "$tmp/index" "$tmp/pkg" "$tmp/extract"
+          curl -fsS "$base/APKINDEX.tar.gz" -o "$tmp/index/APKINDEX.tar.gz"
+          tar -xzf "$tmp/index/APKINDEX.tar.gz" -C "$tmp/index" APKINDEX
+          expected="$(awk -v RS= -v v="$version" '$0 ~ /\nP:apk-tools-static\n/ && $0 ~ "\nV:" v "\n" { sub(/^C:/, "", $0); for (i=1;i<=NF;i++) if ($i ~ /^C:/) {sub(/^C:/,"",$i); print $i; exit} }' "$tmp/index/APKINDEX")"
+          test -n "$expected"
+          curl -fsS "$base/apk-tools-static-$version.apk" -o "$tmp/pkg/apk-tools-static.apk"
+          actual="$(python3 - "$tmp/pkg/apk-tools-static.apk" <<'PY'
+          import base64, hashlib, sys, zlib
+          data = open(sys.argv[1], "rb").read()
+          parts, offset = [], 0
+          while offset < len(data):
+              stream = zlib.decompressobj(31)
+              stream.decompress(data[offset:])
+              size = len(data) - offset - len(stream.unused_data)
+              parts.append(data[offset:offset + size])
+              offset += size
+          print("Q1" + base64.b64encode(hashlib.sha1(parts[1]).digest()).decode())
+          PY
+          )"
+          test "$actual" = "$expected"
+          tar -xzf "$tmp/pkg/apk-tools-static.apk" -C "$tmp/extract" .PKGINFO sbin/apk.static
+          install -D -m 0755 "$tmp/extract/sbin/apk.static" "$RUNNER_TEMP/apk"
+          "$RUNNER_TEMP/apk" --version
+          "$RUNNER_TEMP/apk" --version | grep -q '^apk-tools 3\.'
+
+      - name: Package as OpenWrt APKv3 for armel
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$RUNNER_TEMP/apk"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          root="$work/root"
+          mkdir -p "$root/usr/bin" "$root/etc/config" "$root/etc/init.d" \
+            "$root/usr/share/licenses/openwrt-presence-agent" \
+            "$root/lib/apk/packages" "$work/ids/etc"
+          install -m 0755 dist/openwrt-presence-agent "$root/usr/bin/openwrt-presence-agent"
+          install -m 0644 packaging/openwrt/files/openwrt-presence-agent.config \
+            "$root/etc/config/openwrt-presence-agent"
+          install -m 0755 packaging/openwrt/files/openwrt-presence-agent.init \
+            "$root/etc/init.d/openwrt-presence-agent"
+          install -m 0644 LICENSE "$root/usr/share/licenses/openwrt-presence-agent/LICENSE"
+          install -m 0644 NOTICE "$root/usr/share/licenses/openwrt-presence-agent/NOTICE"
+
+          printf 'root:x:%s:%s::/root:/bin/sh\n' "$(id -u)" "$(id -g)" > "$work/ids/etc/passwd"
+          printf 'root:x:%s:\n' "$(id -g)" > "$work/ids/etc/group"
+
+          cat > "$work/post-install" <<'EOF'
+          #!/bin/sh
+          [ -n "${IPKG_INSTROOT:-}" ] && exit 0
+          umask 077
+          mkdir -p /etc/openwrt-presence-agent
+          if [ ! -s /etc/openwrt-presence-agent/token ]; then
+            tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 48 > /etc/openwrt-presence-agent/token
+          fi
+          chmod 600 /etc/openwrt-presence-agent/token
+          exit 0
+          EOF
+          chmod 0755 "$work/post-install"
+
+          printf '%s\n' /etc/config/openwrt-presence-agent > "$work/conffiles"
+          (cd "$root" && find . \( -type f -o -type l \) | sed 's|^\.||' | sort) \
+            > "$root/lib/apk/packages/openwrt-presence-agent.list"
+          cp "$work/conffiles" "$root/lib/apk/packages/openwrt-presence-agent.conffiles"
+          while IFS= read -r path; do
+            [ -f "$root$path" ] && printf '%s %s\n' "$path" "$(sha256sum "$root$path" | cut -d' ' -f1)"
+          done < "$work/conffiles" > "$root/lib/apk/packages/openwrt-presence-agent.conffiles_static"
+
+          "$apk" --root "$work/ids" mkpkg \
+            --info "name:openwrt-presence-agent" \
+            --info "version:0.0.0-r1" \
+            --info "description:Wi-Fi client presence observer for OpenWrt" \
+            --info "arch:armel" \
+            --info "license:Apache-2.0" \
+            --info "origin:openwrt-presence-agent" \
+            --info "maintainer:rootkgh" \
+            --info "depends:ubus" \
+            --script "post-install:$work/post-install" \
+            --files "$root" \
+            --output dist/openwrt-presence-agent-0.0.0-r1.apk
+
+          test -s dist/openwrt-presence-agent-0.0.0-r1.apk
+          file dist/openwrt-presence-agent-0.0.0-r1.apk
+          sha256sum dist/openwrt-presence-agent-0.0.0-r1.apk
+          "$apk" adbdump dist/openwrt-presence-agent-0.0.0-r1.apk
+
+      - name: Upload BE5000 APK and ARM binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: openwrt-presence-agent-be5000-armv7-armel-experimental
+          path: |
+            dist/openwrt-presence-agent-0.0.0-r1.apk
+            dist/openwrt-presence-agent
+          if-no-files-found: error
