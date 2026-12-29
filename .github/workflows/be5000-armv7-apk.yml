@@ -68,23 +68,47 @@ jobs:
           mkdir -p "$tmp/index" "$tmp/pkg" "$tmp/extract"
           curl -fsS "$base/APKINDEX.tar.gz" -o "$tmp/index/APKINDEX.tar.gz"
           tar -xzf "$tmp/index/APKINDEX.tar.gz" -C "$tmp/index" APKINDEX
-          expected="$(awk -v RS= -v v="$version" '$0 ~ /\nP:apk-tools-static\n/ && $0 ~ "\nV:" v "\n" { sub(/^C:/, "", $0); for (i=1;i<=NF;i++) if ($i ~ /^C:/) {sub(/^C:/,"",$i); print $i; exit} }' "$tmp/index/APKINDEX")"
-          test -n "$expected"
-          curl -fsS "$base/apk-tools-static-$version.apk" -o "$tmp/pkg/apk-tools-static.apk"
-          actual="$(python3 - "$tmp/pkg/apk-tools-static.apk" <<'PY'
-          import base64, hashlib, sys, zlib
-          data = open(sys.argv[1], "rb").read()
-          parts, offset = [], 0
+          python3 - "$tmp/index/APKINDEX" "$tmp/pkg/apk-tools-static.apk" <<'PY'
+          import base64
+          import gzip
+          import hashlib
+          import io
+          import sys
+          import tarfile
+
+          index_path, apk_path = sys.argv[1:]
+          records = open(index_path, encoding="utf-8").read().strip().split("\\n\\n")
+          expected = None
+          for record in records:
+              fields = dict(line.split(":", 1) for line in record.splitlines() if ":" in line)
+              if fields.get("P") == "apk-tools-static" and fields.get("V") == "3.0.11-r0":
+                  expected = fields.get("C")
+                  break
+          if not expected:
+              raise SystemExit("apk-tools-static package/version checksum missing from APKINDEX")
+
+          data = open(apk_path, "rb").read()
+          offset = 0
           while offset < len(data):
-              stream = zlib.decompressobj(31)
-              stream.decompress(data[offset:])
-              size = len(data) - offset - len(stream.unused_data)
-              parts.append(data[offset:offset + size])
-              offset += size
-          print("Q1" + base64.b64encode(hashlib.sha1(parts[1]).digest()).decode())
+              stream = gzip.GzipFile(fileobj=io.BytesIO(data[offset:]))
+              payload = stream.read()
+              consumed = stream.fileobj.tell()
+              raw_member = data[offset:offset + consumed]
+              offset += consumed
+              try:
+                  with tarfile.open(fileobj=io.BytesIO(payload), mode="r:") as archive:
+                      names = archive.getnames()
+              except tarfile.TarError:
+                  continue
+              if ".PKGINFO" in names:
+                  actual = "Q1" + base64.b64encode(hashlib.sha1(raw_member).digest()).decode()
+                  if actual != expected:
+                      raise SystemExit(f"apk-tools-static checksum mismatch: expected {expected}, got {actual}")
+                  print(f"Verified apk-tools-static {expected}")
+                  break
+          else:
+              raise SystemExit("could not find .PKGINFO control stream in apk-tools-static APK")
           PY
-          )"
-          test "$actual" = "$expected"
           tar -xzf "$tmp/pkg/apk-tools-static.apk" -C "$tmp/extract" .PKGINFO sbin/apk.static
           install -D -m 0755 "$tmp/extract/sbin/apk.static" "$RUNNER_TEMP/apk"
           "$RUNNER_TEMP/apk" --version
