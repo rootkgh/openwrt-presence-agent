@@ -1,0 +1,47 @@
+name: W1700K-compatible APK build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: OpenWrt 25.12 SDK / MediaTek Filogic (ARM64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: w1700k-apk-build
+          fetch-depth: 0
+
+      - name: Prepare immutable package feed
+        run: scripts/prepare-openwrt-feed.sh .openwrt-feed 0.0.0 "$GITHUB_SHA"
+
+      - name: Build APK with OpenWrt SDK
+        uses: openwrt/gh-action-sdk@f5813d30eeef3534b58ac7e79c5d8842b6035434
+        env:
+          ARCH: mediatek/filogic-25.12.5
+          FEED_DIR: ${{ github.workspace }}/.openwrt-feed
+          FEEDNAME: presence
+          PACKAGES: openwrt-presence-agent
+          V: s
+
+      - name: Verify package metadata and architecture
+        shell: bash
+        run: |
+          set -euo pipefail
+          package="$(find bin -type f -name 'openwrt-presence-agent-*.apk' -print -quit)"
+          test -n "$package"
+          echo "APK=$package" >> "$GITHUB_ENV"
+          file "$package"
+          test -s "$package"
+          echo "Built package: $package"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: openwrt-presence-agent-w1700k-aarch64-cortex-a53
+          path: ${{ env.APK }}
+          if-no-files-found: error
