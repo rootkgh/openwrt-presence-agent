@@ -174,7 +174,7 @@ jobs:
             --info "name:openwrt-presence-agent" \
             --info "version:0.0.0-r1" \
             --info "description:Wi-Fi client presence observer for OpenWrt" \
-            --info "arch:armel" \
+            --info "arch:arm_cortex-a7" \
             --info "license:Apache-2.0" \
             --info "origin:openwrt-presence-agent" \
             --info "maintainer:rootkgh" \
