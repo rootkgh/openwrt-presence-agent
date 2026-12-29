@@ -62,15 +62,34 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version="3.0.11-r0"
           base="https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64"
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
           mkdir -p "$tmp/index" "$tmp/pkg" "$tmp/extract"
           curl -fsS "$base/APKINDEX.tar.gz" -o "$tmp/index/APKINDEX.tar.gz"
           tar -xzf "$tmp/index/APKINDEX.tar.gz" -C "$tmp/index" APKINDEX
+          python3 - "$tmp/index/APKINDEX" "$tmp/version" "$tmp/checksum" <<'PY'
+          import sys
+          index_path, version_path, checksum_path = sys.argv[1:]
+          records = open(index_path, encoding="utf-8").read().strip().split("\\n\\n")
+          matches = []
+          for record in records:
+              fields = dict(line.split(":", 1) for line in record.splitlines() if ":" in line)
+              if fields.get("P") == "apk-tools-static" and fields.get("A") == "x86_64":
+                  matches.append((fields.get("V"), fields.get("C")))
+          if len(matches) != 1 or not all(matches[0]):
+              raise SystemExit(f"expected one indexed x86_64 apk-tools-static package, got {matches!r}")
+          version, checksum = matches[0]
+          if not version.startswith("3.") or not checksum.startswith("Q1"):
+              raise SystemExit(f"unexpected apk-tools-static metadata: {version!r} {checksum!r}")
+          open(version_path, "w").write(version)
+          open(checksum_path, "w").write(checksum)
+          print(f"Selected indexed apk-tools-static version {version}")
+          PY
+          version="$(cat "$tmp/version")"
+          expected="$(cat "$tmp/checksum")"
           curl -fsS "$base/apk-tools-static-${version}.apk" -o "$tmp/pkg/apk-tools-static.apk"
-          python3 - "$tmp/index/APKINDEX" "$tmp/pkg/apk-tools-static.apk" <<'PY'
+          python3 - "$expected" "$tmp/pkg/apk-tools-static.apk" <<'PY'
           import base64
           import hashlib
           import io
@@ -78,17 +97,7 @@ jobs:
           import tarfile
           import zlib
 
-          index_path, apk_path = sys.argv[1:]
-          records = open(index_path, encoding="utf-8").read().strip().split("\n\n")
-          expected = None
-          for record in records:
-              fields = dict(line.split(":", 1) for line in record.splitlines() if ":" in line)
-              if fields.get("P") == "apk-tools-static" and fields.get("V") == "3.0.11-r0":
-                  expected = fields.get("C")
-                  break
-          if not expected:
-              raise SystemExit("apk-tools-static package/version checksum missing from APKINDEX")
-
+          expected, apk_path = sys.argv[1:]
           data = open(apk_path, "rb").read()
           offset = 0
           while offset < len(data):
@@ -108,7 +117,7 @@ jobs:
                   actual = "Q1" + base64.b64encode(hashlib.sha1(raw_member).digest()).decode()
                   if actual != expected:
                       raise SystemExit(f"apk-tools-static checksum mismatch: expected {expected}, got {actual}")
-                  print(f"Verified apk-tools-static {expected}")
+                  print(f"Verified apk-tools-static package checksum {actual}")
                   break
           else:
               raise SystemExit("could not find .PKGINFO control stream in apk-tools-static APK")
@@ -116,8 +125,8 @@ jobs:
           tar -xzf "$tmp/pkg/apk-tools-static.apk" -C "$tmp/extract" .PKGINFO sbin/apk.static
           install -D -m 0755 "$tmp/extract/sbin/apk.static" "$RUNNER_TEMP/apk"
           "$RUNNER_TEMP/apk" --version
-          "$RUNNER_TEMP/apk" --version | grep -q '^apk-tools 3\.'
-
+          "$RUNNER_TEMP/apk" --version | grep -q '^apk-tools 3\\.'
+          
       - name: Package as OpenWrt APKv3 for armel
         shell: bash
         run: |
