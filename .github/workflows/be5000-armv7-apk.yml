@@ -84,13 +84,13 @@ jobs:
                   fields[key] = value
           if fields:
               records.append(fields)
-          matches = [r for r in records if r.get("F", "").startswith("apk-tools-static-") and r.get("F", "").endswith(".apk")]
+          matches = [r for r in records if r.get("P") == "apk-tools-static"]
           if len(matches) != 1 or not matches[0].get("V") or not matches[0].get("C"):
-              raise SystemExit(f"expected one apk-tools-static file record in Alpine APKINDEX, got {matches!r}")
+              raise SystemExit(f"expected one apk-tools-static package record (P/V/C) in Alpine APKINDEX, got {matches!r}")
           record = matches[0]
           open(version_path, "w").write(record["V"])
           open(checksum_path, "w").write(record["C"])
-          print(f"Selected {record['F']} from Alpine APKINDEX")
+          print(f"Selected apk-tools-static-{record['V']}.apk from Alpine APKINDEX")
           PY
           version="$(cat "$tmp/version")"
           expected="$(cat "$tmp/checksum")"
