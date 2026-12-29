@@ -1,4 +1,4 @@
-name: Experimental ARM64 OpenWrt APK build
+name: Airoha AN7581 OpenWrt APK build
 
 on:
   push:
@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   package:
-    name: OpenWrt 25.12 SDK / Filogic toolchain (ARM64 userland)
+    name: OpenWrt Airoha AN7581 SDK (Cortex-A53)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -31,13 +31,13 @@ jobs:
       - name: Prepare immutable package feed
         run: scripts/prepare-openwrt-feed.sh .openwrt-feed 0.0.0 "$GITHUB_SHA"
 
-      # W1700K is Airoha AN7581, not MediaTek Filogic. This SDK is used only
-      # to produce a generic aarch64_cortex-a53 APK; hardware compatibility
-      # still requires runtime validation on the vendor firmware.
-      - name: Build APK with OpenWrt ARM64 SDK
+       # W1700K is based on Airoha AN7581. The official target SDK supplies
+      # the matching aarch64_cortex-a53 package architecture. The vendor's
+      # glibc/kernel73 runtime still requires on-device validation.
+      - name: Build APK with OpenWrt Airoha AN7581 SDK
         uses: openwrt/gh-action-sdk@f5813d30eeef3534b58ac7e79c5d8842b6035434
         env:
-          ARCH: mediatek/filogic-25.12.5
+          ARCH: airoha-an7581-SNAPSHOT
           FEED_DIR: ${{ github.workspace }}/.openwrt-feed
           FEEDNAME: presence
           PACKAGES: openwrt-presence-agent
