@@ -24,6 +24,12 @@ GO_PKG_LDFLAGS_X:=main.version=$(PKG_VERSION)
 include $(INCLUDE_DIR)/package.mk
 include $(TOPDIR)/feeds/packages/lang/golang/golang-package.mk
 
+# The W1700K vendor firmware uses glibc, while the official Airoha SDK
+# currently builds against musl. This Go service does not require cgo, so
+# produce a fully static Go binary that has no libc/loader dependency.
+GO_PKG_TARGET_VARS += CGO_ENABLED=0
+GO_PKG_DEFAULT_LDFLAGS:=
+
 define Package/openwrt-presence-agent
   SECTION:=net
   CATEGORY:=Network
