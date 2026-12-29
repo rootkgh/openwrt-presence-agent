@@ -1,6 +1,18 @@
-name: W1700K-compatible APK build
+name: Experimental ARM64 OpenWrt APK build
 
 on:
+  push:
+    branches:
+      - w1700k-apk-build
+    paths:
+      - ".github/workflows/w1700k-apk.yml"
+      - "cmd/**"
+      - "internal/**"
+      - "pkg/**"
+      - "go.mod"
+      - "go.sum"
+      - "packaging/openwrt/**"
+      - "scripts/prepare-openwrt-feed.sh"
   workflow_dispatch:
 
 permissions:
@@ -8,7 +20,7 @@ permissions:
 
 jobs:
   package:
-    name: OpenWrt 25.12 SDK / MediaTek Filogic (ARM64)
+    name: OpenWrt 25.12 SDK / Filogic toolchain (ARM64 userland)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -19,7 +31,10 @@ jobs:
       - name: Prepare immutable package feed
         run: scripts/prepare-openwrt-feed.sh .openwrt-feed 0.0.0 "$GITHUB_SHA"
 
-      - name: Build APK with OpenWrt SDK
+      # W1700K is Airoha AN7581, not MediaTek Filogic. This SDK is used only
+      # to produce a generic aarch64_cortex-a53 APK; hardware compatibility
+      # still requires runtime validation on the vendor firmware.
+      - name: Build APK with OpenWrt ARM64 SDK
         uses: openwrt/gh-action-sdk@f5813d30eeef3534b58ac7e79c5d8842b6035434
         env:
           ARCH: mediatek/filogic-25.12.5
@@ -28,20 +43,20 @@ jobs:
           PACKAGES: openwrt-presence-agent
           V: s
 
-      - name: Verify package metadata and architecture
+      - name: Verify package was produced
         shell: bash
         run: |
           set -euo pipefail
           package="$(find bin -type f -name 'openwrt-presence-agent-*.apk' -print -quit)"
           test -n "$package"
+          test -s "$package"
           echo "APK=$package" >> "$GITHUB_ENV"
           file "$package"
-          test -s "$package"
-          echo "Built package: $package"
+          sha256sum "$package"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7
         with:
-          name: openwrt-presence-agent-w1700k-aarch64-cortex-a53
+          name: openwrt-presence-agent-arm64-cortex-a53-experimental
           path: ${{ env.APK }}
           if-no-files-found: error
