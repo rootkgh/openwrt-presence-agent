@@ -71,32 +71,32 @@ jobs:
           python3 - "$tmp/index/APKINDEX" "$tmp/version" "$tmp/checksum" <<'PY'
           import sys
           index_path, version_path, checksum_path = sys.argv[1:]
-          records = open(index_path, encoding="utf-8").read().strip().split("\\n\\n")
-          matches = []
-          for record in records:
-              fields = dict(line.split(":", 1) for line in record.splitlines() if ":" in line)
-              if fields.get("P") == "apk-tools-static" and fields.get("A") == "x86_64":
-                  matches.append((fields.get("V"), fields.get("C")))
-          if len(matches) != 1 or not all(matches[0]):
-              raise SystemExit(f"expected one indexed x86_64 apk-tools-static package, got {matches!r}")
-          version, checksum = matches[0]
-          if not version.startswith("3.") or not checksum.startswith("Q1"):
-              raise SystemExit(f"unexpected apk-tools-static metadata: {version!r} {checksum!r}")
-          open(version_path, "w").write(version)
-          open(checksum_path, "w").write(checksum)
-          print(f"Selected indexed apk-tools-static version {version}")
+          records = []
+          fields = {}
+          for line in open(index_path, encoding="utf-8").read().splitlines():
+              if not line:
+                  if fields:
+                      records.append(fields)
+                      fields = {}
+                  continue
+              if ":" in line:
+                  key, value = line.split(":", 1)
+                  fields[key] = value
+          if fields:
+              records.append(fields)
+          matches = [r for r in records if r.get("F", "").startswith("apk-tools-static-") and r.get("F", "").endswith(".apk")]
+          if len(matches) != 1 or not matches[0].get("V") or not matches[0].get("C"):
+              raise SystemExit(f"expected one apk-tools-static file record in Alpine APKINDEX, got {matches!r}")
+          record = matches[0]
+          open(version_path, "w").write(record["V"])
+          open(checksum_path, "w").write(record["C"])
+          print(f"Selected {record['F']} from Alpine APKINDEX")
           PY
           version="$(cat "$tmp/version")"
           expected="$(cat "$tmp/checksum")"
           curl -fsS "$base/apk-tools-static-${version}.apk" -o "$tmp/pkg/apk-tools-static.apk"
           python3 - "$expected" "$tmp/pkg/apk-tools-static.apk" <<'PY'
-          import base64
-          import hashlib
-          import io
-          import sys
-          import tarfile
-          import zlib
-
+          import base64, hashlib, io, sys, tarfile, zlib
           expected, apk_path = sys.argv[1:]
           data = open(apk_path, "rb").read()
           offset = 0
@@ -105,8 +105,8 @@ jobs:
               payload = stream.decompress(data[offset:])
               consumed = len(data) - offset - len(stream.unused_data)
               if consumed <= 0:
-                  raise SystemExit("invalid concatenated gzip member in apk-tools-static APK")
-              raw_member = data[offset:offset + consumed]
+                  raise SystemExit("invalid gzip member")
+              member = data[offset:offset + consumed]
               offset += consumed
               try:
                   with tarfile.open(fileobj=io.BytesIO(payload), mode="r:") as archive:
@@ -114,13 +114,13 @@ jobs:
               except tarfile.TarError:
                   continue
               if ".PKGINFO" in names:
-                  actual = "Q1" + base64.b64encode(hashlib.sha1(raw_member).digest()).decode()
+                  actual = "Q1" + base64.b64encode(hashlib.sha1(member).digest()).decode()
                   if actual != expected:
-                      raise SystemExit(f"apk-tools-static checksum mismatch: expected {expected}, got {actual}")
-                  print(f"Verified apk-tools-static package checksum {actual}")
+                      raise SystemExit(f"checksum mismatch: expected {expected}, got {actual}")
+                  print(f"Verified apk-tools-static checksum {actual}")
                   break
           else:
-              raise SystemExit("could not find .PKGINFO control stream in apk-tools-static APK")
+              raise SystemExit("missing .PKGINFO stream")
           PY
           tar -xzf "$tmp/pkg/apk-tools-static.apk" -C "$tmp/extract" .PKGINFO sbin/apk.static
           install -D -m 0755 "$tmp/extract/sbin/apk.static" "$RUNNER_TEMP/apk"
