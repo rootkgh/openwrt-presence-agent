@@ -4,14 +4,12 @@
 
 # OpenWrt Presence Agent
 
-**A fast, read-only client observation service for OpenWrt.**
+**A fast, read-only Wi-Fi client observation service for OpenWrt.**
 
-OpenWrt Presence Agent turns local Wi-Fi association and wired reachability
-changes into a normalized, authenticated API that trusted local applications
-can consume without receiving router administration access. Wi-Fi uses
-push-based hostapd events. Ethernet combines fresh Linux neighbor events with
-bounded active ARP reconciliation so stale leases and neighbor entries do not
-count as presence.
+This Wi-Fi-only fork turns local Wi-Fi association changes into a normalized,
+authenticated API that trusted local applications can consume without
+receiving router administration access. It uses hostapd events and corrective
+`get_clients` snapshots. Ethernet presence is intentionally not observed.
 
 The official
 [OpenWrt Presence integration](https://github.com/theoabw/ha-openwrt-presence)
@@ -41,8 +39,8 @@ dashboards, automation systems, monitoring, or purpose-built integrations.
 
 ## Why a dedicated client observation service?
 
-- **Low latency:** hostapd and fresh wired-neighbor events enter the state
-  engine without a consumer polling wait.
+- **Low latency:** hostapd association events enter the state engine without a
+  consumer polling wait.
 - **Consumer-neutral:** stable JSON snapshots and ordered WebSocket events are
   independent of any automation platform.
 - **Small security boundary:** authenticated read-only snapshots and events;
@@ -60,7 +58,7 @@ dashboards, automation systems, monitoring, or purpose-built integrations.
 
 | Approach | Router work | Detection behavior |
 |---|---|---|
-| **OpenWrt Presence Agent** | Lightweight event subscribers plus corrective Wi-Fi and ARP snapshots | Wi-Fi changes and fresh wired reachability are pushed; wired absence is actively confirmed |
+| **Wi-Fi-only OpenWrt Presence Agent** | Lightweight hostapd event subscriber plus corrective Wi-Fi snapshots | Wi-Fi association changes are pushed and periodically reconciled |
 | Ping presence | Repeated ICMP probes | Detection waits for a probe and depends on sleeping clients answering |
 | Router polling | Repeated remote table/API reads | Detection waits for the next consumer polling interval |
 | General router management integration | Broad monitoring and control surface | Presence is one feature among many rather than the security boundary |
@@ -105,10 +103,7 @@ a home network the user trusts and controls.
 flowchart LR
     A[hostapd global control socket] -->|associate / disconnect| B[Provider]
     C[ubus get_clients] -.->|authoritative snapshots| B
-    H[Linux neighbor events] -->|fresh wired reachability| I[Wired provider]
-    J[Bounded ARP probes] -.->|authoritative wired snapshot| I
     B --> D[Bounded state engine]
-    I --> D
     D -->|snapshot + ordered events| E[Authenticated HTTP / WebSocket API]
     E --> F[Home Assistant integration]
     E --> G[Other trusted local consumers]
@@ -116,12 +111,7 @@ flowchart LR
 
 A Wi-Fi disassociation removes one BSS connection; a client remains present
 while connected to another discovered BSS. Provider failure creates uncertainty
-instead of synthetic absence.
-
-The wired provider excludes MAC addresses currently associated through
-hostapd. Fresh `NUD_REACHABLE` IP-neighbor events can report a wired client
-immediately; a two-second active ARP cycle confirms presence and absence when
-events are silent or missed.
+instead of synthetic absence. No wired provider is started.
 
 ## Current implementation
 
@@ -129,8 +119,6 @@ events are silent or missed.
 - bounded, fixed-command `/bin/ubus` discovery and snapshots;
 - bounded hostapd global-control event input;
 - low-latency, source-verified association/disassociation delivery;
-- event-assisted wired reachability with bounded concurrent ARP confirmation;
-- startup ordering and MAC filtering that keep Wi-Fi clients off the wired path;
 - periodic and recovery-triggered authoritative reconciliation;
 - optional opt-in reconnection grace for transient radio drops;
 - bounded client state and slow-consumer disconnection;
@@ -139,8 +127,9 @@ events are silent or missed.
 - generated 256-bit bearer credentials and stable agent identity;
 - native UCI configuration and `procd` supervision.
 
-The only hardware-verified target is the GL.iNet Flint 3. Compatibility is
-based on runtime capabilities rather than vendor name. See
+The upstream project has hardware-verified the GL.iNet Flint 3, but that does
+not validate this Wi-Fi-only fork. No hardware compatibility is claimed for this
+fork yet. Compatibility is based on runtime capabilities rather than vendor name. See
 [compatibility](docs/compatibility.md) for the evidence required before a
 device is claimed as supported.
 
@@ -160,8 +149,9 @@ router operator decides whether to enable it for their network. See
 
 ## Install on a router
 
-Direct installation of a release package is the primary installation method.
-This avoids depending on a router vendor's package registry being current.
+This fork does not yet publish a tested release package. Do not install the
+upstream project's package: it includes wired tracking and is not this fork.
+Wait for a fork-specific build for the exact router firmware and architecture.
 
 1. On the router, inspect its accepted package architectures:
 
@@ -170,13 +160,12 @@ This avoids depending on a router vendor's package registry being current.
    opkg print-architecture          # OpenWrt 24.10 and older
    ```
 
-2. Download the package for your router target and its published SHA-256 value
-   from the
-   [GitHub Releases page](https://github.com/theoabw/openwrt-presence-agent/releases)
-   to your computer. Do not install a package built for a different target.
+2. **Do not install upstream release packages.** This Wi-Fi-only fork does not
+   yet publish a tested binary release. A fork-specific package must be built
+   for the exact router firmware and architecture before installation.
 
-3. Verify the download using the checksum published with that release, then
-   copy the package to the router and install it locally:
+3. Once a fork-specific release is available, verify its published checksum,
+   then copy the package to the router and install it locally:
 
    ```sh
    scp openwrt-presence-agent_VERSION-RELEASE_ARCH.apk root@ROUTER:/tmp/

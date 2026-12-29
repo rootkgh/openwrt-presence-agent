@@ -44,30 +44,26 @@ func TestUCIDefaultsMatchBinaryDefaults(t *testing.T) {
 
 	c := Default()
 	expected := map[string]string{
-		"listen_address":           c.ListenAddress,
-		"port":                     strconv.Itoa(c.Port),
-		"token_file":               c.TokenFile,
-		"agent_id_file":            c.AgentIDFile,
-		"ubus_path":                c.UbusPath,
-		"hostapd_socket":           c.HostapdSocket,
-		"arping_path":              c.ArpingPath,
-		"dhcp_leases_file":         c.DHCPLeasesFile,
-		"lan_interface":            c.LANInterface,
-		"mdns_interface":           c.MDNSInterface,
-		"provider":                 c.Provider,
-		"reconcile_interval":       c.ReconcileInterval.String(),
-		"wired_reconcile_interval": c.WiredReconcileInterval.String(),
-		"discovery_interval":       c.DiscoveryInterval.String(),
-		"command_timeout":          c.CommandTimeout.String(),
-		"max_command_output":       strconv.FormatInt(c.MaxCommandOutput, 10),
-		"max_event_bytes":          strconv.Itoa(c.MaxEventBytes),
-		"max_clients":              strconv.Itoa(c.MaxClients),
-		"max_http_connections":     strconv.Itoa(c.MaxHTTPConnections),
-		"provider_queue_size":      strconv.Itoa(c.ProviderQueueSize),
-		"max_stream_clients":       strconv.Itoa(c.MaxStreamClients),
-		"stream_queue_size":        strconv.Itoa(c.StreamQueueSize),
-		"log_level":                c.LogLevel,
-		"reconnect_grace":          c.ReconnectGrace.String(),
+		"listen_address":       c.ListenAddress,
+		"port":                 strconv.Itoa(c.Port),
+		"token_file":           c.TokenFile,
+		"agent_id_file":        c.AgentIDFile,
+		"ubus_path":            c.UbusPath,
+		"hostapd_socket":       c.HostapdSocket,
+		"mdns_interface":       c.MDNSInterface,
+		"provider":             c.Provider,
+		"reconcile_interval":   c.ReconcileInterval.String(),
+		"discovery_interval":   c.DiscoveryInterval.String(),
+		"command_timeout":      c.CommandTimeout.String(),
+		"max_command_output":   strconv.FormatInt(c.MaxCommandOutput, 10),
+		"max_event_bytes":      strconv.Itoa(c.MaxEventBytes),
+		"max_clients":          strconv.Itoa(c.MaxClients),
+		"max_http_connections": strconv.Itoa(c.MaxHTTPConnections),
+		"provider_queue_size":  strconv.Itoa(c.ProviderQueueSize),
+		"max_stream_clients":   strconv.Itoa(c.MaxStreamClients),
+		"stream_queue_size":    strconv.Itoa(c.StreamQueueSize),
+		"log_level":            c.LogLevel,
+		"reconnect_grace":      c.ReconnectGrace.String(),
 	}
 	for name, want := range expected {
 		if got := values[name]; got != want {
@@ -132,20 +128,22 @@ func TestPackagedTokenGenerationNeedsOnlyBusyBoxDefaults(t *testing.T) {
 	}
 }
 
-func TestPackagedArpingDependencyAndPath(t *testing.T) {
+func TestPackagedAgentHasNoWiredDependencies(t *testing.T) {
 	makefile, err := os.ReadFile("../../packaging/openwrt/Makefile")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(makefile), "+iputils-arping") {
-		t.Error("OpenWrt package does not depend on iputils-arping")
+	if strings.Contains(string(makefile), "iputils-arping") || strings.Contains(string(makefile), " +arping") {
+		t.Fatal("Wi-Fi-only package must not depend on an ARP utility")
 	}
-	if strings.Contains(string(makefile), " +arping") {
-		t.Error("OpenWrt package still depends on the nonexistent arping package")
+	configFile, err := os.ReadFile("../../packaging/openwrt/files/openwrt-presence-agent.config")
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	if got := Default().ArpingPath; got != "/usr/bin/arping" {
-		t.Errorf("default arping path = %q", got)
+	for _, forbidden := range []string{"arping_path", "dhcp_leases_file", "lan_interface", "wired_reconcile_interval"} {
+		if strings.Contains(string(configFile), forbidden) {
+			t.Errorf("UCI config still contains wired option %q", forbidden)
+		}
 	}
 }
 

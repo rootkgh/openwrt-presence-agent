@@ -27,15 +27,14 @@ include $(TOPDIR)/feeds/packages/lang/golang/golang-package.mk
 define Package/openwrt-presence-agent
   SECTION:=net
   CATEGORY:=Network
-  TITLE:=Event-driven OpenWrt client observation service
+  TITLE:=Event-driven OpenWrt Wi-Fi client observation service
   URL:=https://github.com/theoabw/openwrt-presence-agent
-  DEPENDS:=$(GO_ARCH_DEPENDS) +ubus +iputils-arping
+  DEPENDS:=$(GO_ARCH_DEPENDS) +ubus
 endef
 
 define Package/openwrt-presence-agent/description
- Publishes authenticated, normalized Wi-Fi and Ethernet client snapshots and
- low-latency connection events for trusted local consumers. DHCP leases supply
- candidate wired addresses; only fresh ARP replies confirm wired presence.
+ Publishes authenticated, normalized Wi-Fi client snapshots and low-latency
+ association events for trusted local consumers.
 endef
 
 define Package/openwrt-presence-agent/conffiles

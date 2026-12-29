@@ -46,6 +46,27 @@ func TestAPIRequiresAuthentication(t *testing.T) {
 	if got := request(t, server.http.Handler, "/v1/info", testToken).Code; got != http.StatusOK {
 		t.Fatalf("status = %d", got)
 	}
+	response := request(t, server.http.Handler, "/v1/info", testToken)
+	var info struct {
+		Capabilities []string `json:"capabilities"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &info); err != nil {
+		t.Fatal(err)
+	}
+	seen := make(map[string]bool, len(info.Capabilities))
+	for _, capability := range info.Capabilities {
+		seen[capability] = true
+	}
+	for _, capability := range []string{"wifi_snapshot", "wifi_events", "websocket"} {
+		if !seen[capability] {
+			t.Errorf("missing capability %q", capability)
+		}
+	}
+	for _, capability := range []string{"wired_snapshot", "wired_events"} {
+		if seen[capability] {
+			t.Errorf("Wi-Fi-only API advertises unsupported capability %q", capability)
+		}
+	}
 }
 
 func TestHealthReadinessAndDegradation(t *testing.T) {

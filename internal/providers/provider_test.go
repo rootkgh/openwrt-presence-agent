@@ -8,19 +8,21 @@ import (
 
 	"github.com/theoabw/openwrt-presence-agent/internal/config"
 	"github.com/theoabw/openwrt-presence-agent/internal/engine"
+	"github.com/theoabw/openwrt-presence-agent/internal/providers/ubus"
 )
 
-func TestNewSelectsUbusProvider(t *testing.T) {
+func TestNewSelectsWiFiUbusProvider(t *testing.T) {
 	state, err := engine.New(engine.Limits{MaxClients: 10, MaxSubscribers: 1, QueueSize: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer state.Stop()
 	provider, err := New(config.Default(), state, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if providers, ok := provider.(group); !ok || len(providers) != 2 {
-		t.Fatalf("New() returned %T", provider)
+	if _, ok := provider.(*ubus.Provider); !ok {
+		t.Fatalf("New() returned %T, want *ubus.Provider", provider)
 	}
 }
 
@@ -31,6 +33,7 @@ func TestNewRejectsUnknownProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer state.Stop()
 	_, err = New(cfg, state, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err == nil || !strings.Contains(err.Error(), `unsupported provider "unknown"`) {
 		t.Fatalf("New() error = %v", err)

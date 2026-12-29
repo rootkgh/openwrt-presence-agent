@@ -10,8 +10,7 @@ Before the first successful authoritative Wi-Fi snapshot, state endpoints
 return HTTP 503 rather than exposing an empty snapshot as authoritative. Each
 client has provider-independent connections and a derived state:
 
-- `present` / `present: true`: at least one current Wi-Fi connection or freshly
-  confirmed Ethernet connection exists;
+- `present` / `present: true`: at least one current Wi-Fi association exists;
 - `absent` / `present: false`: an authoritative snapshot or scoped event
   established that no discovered connection remains;
 - `unknown` / `present: null`: provider failure made the retained evidence

@@ -15,10 +15,8 @@ changes, the connection closes, or a sequence gap is detected. Consumers must
 also check health and retry state endpoints that return HTTP 503 while the
 initial authoritative Wi-Fi snapshot is unavailable.
 
-`GET /v1/info` advertises separate `wifi_snapshot`, `wifi_events`,
-`wired_snapshot`, and `wired_events` capabilities. Wired events include fresh
-Linux route-neighbor reachability and active ARP replies; wired snapshots are
-the authoritative active-probe reconciliation.
+`GET /v1/info` advertises `wifi_snapshot` and `wifi_events` capabilities. This
+Wi-Fi-only build does not observe Ethernet clients.
 
 Timestamps are UTC RFC 3339 values. Client IDs use the form
 `mac:aa:bb:cc:dd:ee:ff`. The nullable `present` field is `null` when provider

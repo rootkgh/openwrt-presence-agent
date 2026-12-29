@@ -1,6 +1,6 @@
 # Compatibility and troubleshooting
 
-The initial provider requires:
+The Wi-Fi-only provider requires:
 
 - UCI and `procd` for native configuration and supervision;
 - an executable ubus client, `/bin/ubus` by default;
@@ -8,11 +8,10 @@ The initial provider requires:
 - a `get_clients` method on each discovered object; and
 - a hostapd global control socket, `/var/run/hostapd/global` by default, that accepts
   `ATTACH` and emits `IFNAME`-scoped `AP-STA-CONNECTED` and
-  `AP-STA-DISCONNECTED` events;
-- an `arping` executable, `/usr/bin/arping` by default;
-- a dnsmasq-compatible lease file, `/tmp/dhcp.leases` by default; and
-- a LAN interface, `br-lan` by default, supporting ARP and Linux route-netlink
-  neighbor notifications.
+  `AP-STA-DISCONNECTED` events.
+
+This fork does not require `arping`, DHCP lease files, Linux neighbor events,
+raw sockets for ARP/netlink, or a configured LAN bridge for presence.
 
 The reply socket that carries hostapd events needs write access from hostapd.
 On stock OpenWrt, hostapd runs inside a `ujail` as the `network` user while the
@@ -22,10 +21,8 @@ group already matches, or the ownership cannot be changed, it keeps owner-only
 permissions. Releases before `v0.3.1` used owner-only permissions and could not
 receive Wi-Fi events in that configuration.
 
-The daemon runs as root under `procd`. Raw sockets are required for `AF_NETLINK`
-neighbor notifications and for `arping`, so the process cannot drop that access
-without disabling wired presence. The API itself remains read-only and
-consumers need no elevated permissions.
+The daemon runs under `procd` with the package service configuration. The API
+itself remains read-only and consumers need no elevated permissions.
 
 The daemon enumerates objects and never requires configured radio or interface
 names. Event `IFNAME` values are accepted only when they match a currently
@@ -33,8 +30,8 @@ discovered `hostapd.*` object. It deliberately does not call broad
 wireless-status methods because some vendor firmware includes plaintext
 wireless keys in those responses.
 
-The command, socket, lease-file, and LAN-interface paths are configurable; this
-avoids requiring vendor firmware to use the vanilla filesystem layout.
+The ubus command and hostapd socket paths are configurable; this avoids
+requiring vendor firmware to use the vanilla filesystem layout.
 
 The provider intentionally uses two local hostapd interfaces: ubus provides
 structured discovery and authoritative snapshots, while the standard hostapd
@@ -72,13 +69,10 @@ router as hardware-tested based solely on this matrix.
 |---|---|---|---|---|---|
 | GL.iNet Flint 3 (`GL-BE9300`) | 4.9.0 | `23.05-SNAPSHOT` | `5.4.213` | `ipq53xx/generic` | `aarch64_cortex-a53_neon-vfpv4` |
 
-Package installation, `procd` startup, dynamic discovery across all active BSS
-instances, authoritative Wi-Fi and wired snapshots, low-latency Wi-Fi events,
-wired sleep/wake cycles, Wi-Fi exclusion from wired probes, API consumption,
-observer restart, and wireless reload have been verified on this platform.
-The wired tests used `br-lan`, dnsmasq leases, active ARP, and kernel
-route-neighbor notifications. Their observed timing is platform evidence, not a
-guarantee for other switches, NICs, or operating systems.
+The upstream full-featured agent was hardware-tested on this platform. That
+result does not certify this Wi-Fi-only fork build or any other router. This fork
+requires its own installation, snapshot, association, disassociation, roaming,
+restart, and wireless-reload tests before claiming hardware compatibility.
 
 This is currently the complete hardware-tested list. In particular, the Flint
 2 has not been live-tested by the project. Availability of a matching SDK-built
@@ -103,8 +97,6 @@ hostnames, and other identifying data. Include:
 - whether installation and `procd` startup succeeded;
 - whether initial snapshots, association, disassociation, and local roaming
   were observed;
-- whether wired sleep, wake, power-off, and cable removal were detected, and
-  which LAN bridge/interface and lease service were used;
 - whether reconnecting a consumer, restarting the observer, and reloading
   wireless recovered correctly; and
 - any sanitized errors, alternate socket paths, or provider behavior.
@@ -124,11 +116,10 @@ HTTP 503 from `/v1/health` means no authoritative snapshot is available. Check
 permissions, hostapd global-socket access, timeouts, malformed responses, or
 configured output limits.
 
-A degraded or unavailable `wired-arp` provider indicates that the configured
-lease file, LAN interface, or `arping` executable could not be used. A working
-netlink event listener accelerates positive detection but is not required for
-correctness; the active snapshot remains the recovery path. Static-address
-clients should have a dnsmasq reservation so they remain eligible for probes.
+A degraded or unavailable `ubus-hostapd` provider indicates that hostapd
+objects, `get_clients`, or the global control socket could not be used. Check
+`/v1/providers` and the service log; the provider keeps rediscovering,
+reattaching to the event socket, and reconciling without terminating the API.
 
 An overall `status: degraded` means the API retains a prior snapshot but
 provider evidence is currently uncertain. The provider keeps rediscovering,

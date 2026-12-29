@@ -25,7 +25,7 @@ type Limits struct {
 
 func (e *Engine) Apply(value observation.Observation) error {
 	switch value.Kind {
-	case observation.WiFiAssociated, observation.WiredReachable:
+	case observation.WiFiAssociated:
 		return e.Associate(value.Provider, value.SourceInstance, value.ClientID, value.ReceivedAt, "provider_event")
 	case observation.WiFiDisassociated:
 		e.Disassociate(value.Provider, value.SourceInstance, value.ClientID, value.ReceivedAt, "provider_event")
@@ -179,7 +179,7 @@ func (e *Engine) ensurePendingLocked(clientID, provider, source string, at time.
 
 // isWiFiProvider reports whether provider is a registered Wi-Fi observer. The
 // reconnect grace is scoped to Wi-Fi, whose transient timeouts and roams cause
-// flaps; wired absence is already actively ARP-confirmed and stays immediate.
+// flaps; this observer reports Wi-Fi association only.
 func (e *Engine) isWiFiProvider(provider string) bool {
 	p, ok := e.providers[provider]
 	return ok && p.Kind == "wifi"

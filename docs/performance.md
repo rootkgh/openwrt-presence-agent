@@ -1,17 +1,19 @@
 # Performance
 
+> [!NOTE]
+> The measurements below are inherited from the upstream full-featured project
+> and are not measurements of this Wi-Fi-only fork or of the W1700K / BE5000.
+> Do not use them as a performance claim for this fork until it is measured on
+> the target hardware.
+
 Performance results in this document are measurements from named hardware and
 software combinations, not guarantees for every OpenWrt or Home Assistant
 installation. The scripts under `scripts/performance/` are the source of truth
 for reproducing the methodology.
 
-The published aggregate latency results below cover the Wi-Fi event path.
-Ethernet uses a different hybrid path: fresh Linux neighbor events may report
-reachability immediately, while a two-second ARP cycle and approximately
-one-second failure timeout bound silent-client reconciliation. End-to-end wired
-wake time also includes operating-system, firmware, and NIC readiness. No
-aggregate wired latency benchmark is published yet; controlled Flint 3
-sleep/wake testing established functional behavior only.
+The published aggregate latency results below cover the upstream Wi-Fi event
+path. This fork keeps that provider path but has not yet been benchmarked as a
+separate build.
 
 ## July 2026 measurement
 

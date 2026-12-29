@@ -80,7 +80,7 @@ func TestHealthyProviderSnapshotDoesNotResurrectStaleConnection(t *testing.T) {
 	e.SetProvider(protocol.Provider{ID: "ubus", Status: "unavailable"})
 
 	if err := e.Reconcile(
-		"wired", map[string][]string{"br-lan": nil}, now.Add(time.Second),
+		"secondary", map[string][]string{"secondary-source": nil}, now.Add(time.Second),
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestProviderFailureRetainsPresenceFromHealthyProvider(t *testing.T) {
 	now := time.Now().UTC()
 	clientID := "mac:00:11:22:33:44:55"
 	_ = e.Associate("ubus", "hostapd.wlan0", clientID, now, "event")
-	_ = e.Associate("wired", "br-lan", clientID, now, "event")
+	_ = e.Associate("secondary", "secondary-source", clientID, now, "event")
 
 	e.SetProvider(protocol.Provider{ID: "ubus", Status: "unavailable"})
 	got, _ := e.Client(clientID)
@@ -109,12 +109,12 @@ func TestProviderFailureDoesNotChangeUnrelatedAbsentClient(t *testing.T) {
 	now := time.Now().UTC()
 	clientID := "mac:00:11:22:33:44:55"
 	if err := e.Reconcile(
-		"wired", map[string][]string{"br-lan": {clientID}}, now,
+		"secondary", map[string][]string{"secondary-source": {clientID}}, now,
 	); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.Reconcile(
-		"wired", map[string][]string{"br-lan": nil}, now.Add(time.Second),
+		"secondary", map[string][]string{"secondary-source": nil}, now.Add(time.Second),
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -130,9 +130,9 @@ func TestDisassociationDoesNotCountRemainingStaleConnection(t *testing.T) {
 	e := newTestEngine(t)
 	now := time.Now().UTC()
 	clientID := "mac:00:11:22:33:44:55"
-	_ = e.Associate("wired", "br-lan", clientID, now, "event")
+	_ = e.Associate("secondary", "secondary-source", clientID, now, "event")
 	_ = e.Associate("ubus", "hostapd.wlan0", clientID, now, "event")
-	e.SetProvider(protocol.Provider{ID: "wired", Status: "unavailable"})
+	e.SetProvider(protocol.Provider{ID: "secondary", Status: "unavailable"})
 
 	e.Disassociate("ubus", "hostapd.wlan0", clientID, now.Add(time.Second), "event")
 	got, _ := e.Client(clientID)
@@ -317,7 +317,7 @@ func TestAllStaleClientIsEvictedAtLimit(t *testing.T) {
 	}
 	e.SetProvider(protocol.Provider{ID: "ubus", Status: "unavailable"})
 	if err := e.Associate(
-		"wired", "br-lan", second, now.Add(time.Second), "event",
+		"secondary", "secondary-source", second, now.Add(time.Second), "event",
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -503,26 +503,26 @@ func TestReconnectGraceSourceReconcileHolds(t *testing.T) {
 	}
 }
 
-func TestReconnectGraceDoesNotHoldWiredDeparture(t *testing.T) {
+func TestReconnectGraceDoesNotHoldOtherProviderDeparture(t *testing.T) {
 	e := newGraceEngine(t)
 	now := time.Now().UTC()
 	clientID := "mac:00:11:22:33:44:55"
 	if err := e.Reconcile(
-		"wired", map[string][]string{"br-lan": {clientID}}, now,
+		"secondary", map[string][]string{"secondary-source": {clientID}}, now,
 	); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.Reconcile(
-		"wired", map[string][]string{"br-lan": nil}, now.Add(time.Second),
+		"secondary", map[string][]string{"secondary-source": nil}, now.Add(time.Second),
 	); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := e.Client(clientID)
 	if got.State != protocol.StateAbsent || got.Present == nil || *got.Present {
-		t.Fatalf("wired departure held by reconnect grace = %#v", got)
+		t.Fatalf("other-provider departure held by reconnect grace = %#v", got)
 	}
 	if e.Stats()["pending_departures"] != 0 {
-		t.Fatalf("pending_departures for wired = %v", e.Stats()["pending_departures"])
+		t.Fatalf("pending_departures for other provider = %v", e.Stats()["pending_departures"])
 	}
 }
 

@@ -1,15 +1,20 @@
 # Installation and lifecycle
 
+> [!WARNING]
+> This Wi-Fi-only fork does not yet publish a tested release package. Do not install
+> packages from the upstream project release page; those binaries include the
+> wired provider and are not builds of this fork. Wait for a fork-specific package
+> built and tested for the exact router firmware and architecture.
+
 The intended installation unit is a native OpenWrt package: `.apk` on OpenWrt
-25.12 and newer, or `.ipk` on OpenWrt 24.10 and older. Direct installation
-from a release is the primary installation path because vendor package
-registries may lag or omit the package.
+25.12 and newer, or `.ipk` on OpenWrt 24.10 and older. This fork has not yet
+published a release package.
 
 | Installation path | When it applies |
 |---|---|
-| Release package asset | A published asset matches the router target. This is the guaranteed path for every release. |
+| Fork release package asset | A published fork asset matches the router target. No fork release is published yet. |
 | OpenWrt package feed | The firmware's configured feed already provides `openwrt-presence-agent` at the intended version. Availability in a feed is not implied by a release. |
-| GL.iNet vendor `.ipk` | Only on the GL.iNet Flint 3 firmware the asset was built for. This vendor build does not belong on standard OpenWrt. |
+| Upstream vendor `.ipk` | Not compatible with this Wi-Fi-only fork. Do not use it. |
 
 ## Choose and verify a package
 
@@ -21,12 +26,10 @@ apk --print-arch                 # OpenWrt 25.12+
 opkg print-architecture          # OpenWrt 24.10 and older
 ```
 
-Download the matching package and its published SHA-256 value from the
-[GitHub Releases page](https://github.com/theoabw/openwrt-presence-agent/releases)
-to a trusted computer. The package target must match the router firmware; a
-similar router model name is not sufficient. If no release asset matches, do
-not force installation. Follow the [package build guide](development.md) or
-open a compatibility request instead.
+When a fork-specific release is published, download its matching package and
+SHA-256 value from the [fork Releases page](https://github.com/rootkgh/openwrt-presence-agent/releases).
+The package target must match the router firmware; a similar router model name
+is not sufficient. Do not substitute an upstream release package.
 
 From the directory containing the downloads, calculate the package checksum:
 
@@ -163,11 +166,9 @@ provides the intended version.
 
 Stopping and restarting creates a new stream epoch and a new internally
 consistent initial stream snapshot. Provider reconciliation establishes
-authoritative Wi-Fi and wired state after startup. Wired probing begins after
-the initial Wi-Fi inventory is available, so associated Wi-Fi clients are not
-duplicated as Ethernet connections. Provider failures are retried inside the
-daemon; `procd` applies a bounded respawn policy if the whole process fails. UCI
-changes restart the service through a reload trigger.
+authoritative Wi-Fi state after startup. Provider failures are retried inside
+the daemon; `procd` applies a bounded respawn policy if the whole process fails.
+UCI changes restart the service through a reload trigger.
 
 Normal package removal follows OpenWrt conffile policy and preserves modified
 configuration:
