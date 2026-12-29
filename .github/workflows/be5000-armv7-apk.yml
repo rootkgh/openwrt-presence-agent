@@ -1,4 +1,4 @@
-name: BE5000 ARMv7 OpenWrt APK build (arm_cortex-a7)
+name: BE5000 ARM OpenWrt APK build (GOARM5 soft-float, arm_cortex-a7)
 # Re-run build after fixing the apk-tools download step.
 
 on:
@@ -188,11 +188,14 @@ jobs:
           sha256sum dist/openwrt-presence-agent-0.0.0-r1.apk
           "$apk" adbdump dist/openwrt-presence-agent-0.0.0-r1.apk
 
+          cp dist/openwrt-presence-agent-0.0.0-r1.apk dist/openwrt-presence-agent-be5000-arm_cortex-a7-goarm5.apk
+          sha256sum dist/openwrt-presence-agent-be5000-arm_cortex-a7-goarm5.apk
+
       - name: Upload BE5000 APK and ARM binary
         uses: actions/upload-artifact@v7
         with:
-          name: openwrt-presence-agent-be5000-armv7-arm_cortex-a7
+          name: openwrt-presence-agent-be5000-arm_cortex-a7-goarm5
           path: |
-            dist/openwrt-presence-agent-0.0.0-r1.apk
+            dist/openwrt-presence-agent-be5000-arm_cortex-a7-goarm5.apk
             dist/openwrt-presence-agent
           if-no-files-found: error
