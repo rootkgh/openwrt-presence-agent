@@ -125,7 +125,7 @@ jobs:
           tar -xzf "$tmp/pkg/apk-tools-static.apk" -C "$tmp/extract" .PKGINFO sbin/apk.static
           install -D -m 0755 "$tmp/extract/sbin/apk.static" "$RUNNER_TEMP/apk"
           "$RUNNER_TEMP/apk" --version
-          "$RUNNER_TEMP/apk" --version | grep -q '^apk-tools 3\\.'
+          "$RUNNER_TEMP/apk" --version | grep -Fq 'apk-tools 3.'
           
       - name: Package as OpenWrt APKv3 for armel
         shell: bash
