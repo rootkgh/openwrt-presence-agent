@@ -70,14 +70,14 @@ jobs:
           tar -xzf "$tmp/index/APKINDEX.tar.gz" -C "$tmp/index" APKINDEX
           python3 - "$tmp/index/APKINDEX" "$tmp/pkg/apk-tools-static.apk" <<'PY'
           import base64
-          import gzip
           import hashlib
           import io
           import sys
           import tarfile
+          import zlib
 
           index_path, apk_path = sys.argv[1:]
-          records = open(index_path, encoding="utf-8").read().strip().split("\\n\\n")
+          records = open(index_path, encoding="utf-8").read().strip().split("\n\n")
           expected = None
           for record in records:
               fields = dict(line.split(":", 1) for line in record.splitlines() if ":" in line)
@@ -90,9 +90,11 @@ jobs:
           data = open(apk_path, "rb").read()
           offset = 0
           while offset < len(data):
-              stream = gzip.GzipFile(fileobj=io.BytesIO(data[offset:]))
-              payload = stream.read()
-              consumed = stream.fileobj.tell()
+              stream = zlib.decompressobj(31)
+              payload = stream.decompress(data[offset:])
+              consumed = len(data) - offset - len(stream.unused_data)
+              if consumed <= 0:
+                  raise SystemExit("invalid concatenated gzip member in apk-tools-static APK")
               raw_member = data[offset:offset + consumed]
               offset += consumed
               try:
