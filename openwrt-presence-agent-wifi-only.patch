@@ -1,0 +1,2040 @@
+diff --git a/README.md b/README.md
+index 72647be78ab979eadf3983975d9ac48195adeb7f..d9eb54d92ea2c479d5a33ae70e020bfa918bde4d 100644
+--- a/README.md
++++ b/README.md
+@@ -4,14 +4,12 @@
+ 
+ # OpenWrt Presence Agent
+ 
+-**A fast, read-only client observation service for OpenWrt.**
++**A fast, read-only Wi-Fi client observation service for OpenWrt.**
+ 
+-OpenWrt Presence Agent turns local Wi-Fi association and wired reachability
+-changes into a normalized, authenticated API that trusted local applications
+-can consume without receiving router administration access. Wi-Fi uses
+-push-based hostapd events. Ethernet combines fresh Linux neighbor events with
+-bounded active ARP reconciliation so stale leases and neighbor entries do not
+-count as presence.
++This Wi-Fi-only fork turns local Wi-Fi association changes into a normalized,
++authenticated API that trusted local applications can consume without
++receiving router administration access. It uses hostapd events and corrective
++`get_clients` snapshots. Ethernet presence is intentionally not observed.
+ 
+ The official
+ [OpenWrt Presence integration](https://github.com/theoabw/ha-openwrt-presence)
+@@ -41,8 +39,8 @@ dashboards, automation systems, monitoring, or purpose-built integrations.
+ 
+ ## Why a dedicated client observation service?
+ 
+-- **Low latency:** hostapd and fresh wired-neighbor events enter the state
+-  engine without a consumer polling wait.
++- **Low latency:** hostapd association events enter the state engine without a
++  consumer polling wait.
+ - **Consumer-neutral:** stable JSON snapshots and ordered WebSocket events are
+   independent of any automation platform.
+ - **Small security boundary:** authenticated read-only snapshots and events;
+@@ -60,7 +58,7 @@ dashboards, automation systems, monitoring, or purpose-built integrations.
+ 
+ | Approach | Router work | Detection behavior |
+ |---|---|---|
+-| **OpenWrt Presence Agent** | Lightweight event subscribers plus corrective Wi-Fi and ARP snapshots | Wi-Fi changes and fresh wired reachability are pushed; wired absence is actively confirmed |
++| **Wi-Fi-only OpenWrt Presence Agent** | Lightweight hostapd event subscriber plus corrective Wi-Fi snapshots | Wi-Fi association changes are pushed and periodically reconciled |
+ | Ping presence | Repeated ICMP probes | Detection waits for a probe and depends on sleeping clients answering |
+ | Router polling | Repeated remote table/API reads | Detection waits for the next consumer polling interval |
+ | General router management integration | Broad monitoring and control surface | Presence is one feature among many rather than the security boundary |
+@@ -105,10 +103,7 @@ a home network the user trusts and controls.
+ flowchart LR
+     A[hostapd global control socket] -->|associate / disconnect| B[Provider]
+     C[ubus get_clients] -.->|authoritative snapshots| B
+-    H[Linux neighbor events] -->|fresh wired reachability| I[Wired provider]
+-    J[Bounded ARP probes] -.->|authoritative wired snapshot| I
+     B --> D[Bounded state engine]
+-    I --> D
+     D -->|snapshot + ordered events| E[Authenticated HTTP / WebSocket API]
+     E --> F[Home Assistant integration]
+     E --> G[Other trusted local consumers]
+@@ -116,12 +111,7 @@ flowchart LR
+ 
+ A Wi-Fi disassociation removes one BSS connection; a client remains present
+ while connected to another discovered BSS. Provider failure creates uncertainty
+-instead of synthetic absence.
+-
+-The wired provider excludes MAC addresses currently associated through
+-hostapd. Fresh `NUD_REACHABLE` IP-neighbor events can report a wired client
+-immediately; a two-second active ARP cycle confirms presence and absence when
+-events are silent or missed.
++instead of synthetic absence. No wired provider is started.
+ 
+ ## Current implementation
+ 
+@@ -129,8 +119,6 @@ events are silent or missed.
+ - bounded, fixed-command `/bin/ubus` discovery and snapshots;
+ - bounded hostapd global-control event input;
+ - low-latency, source-verified association/disassociation delivery;
+-- event-assisted wired reachability with bounded concurrent ARP confirmation;
+-- startup ordering and MAC filtering that keep Wi-Fi clients off the wired path;
+ - periodic and recovery-triggered authoritative reconciliation;
+ - optional opt-in reconnection grace for transient radio drops;
+ - bounded client state and slow-consumer disconnection;
+@@ -139,8 +127,9 @@ events are silent or missed.
+ - generated 256-bit bearer credentials and stable agent identity;
+ - native UCI configuration and `procd` supervision.
+ 
+-The only hardware-verified target is the GL.iNet Flint 3. Compatibility is
+-based on runtime capabilities rather than vendor name. See
++The upstream project has hardware-verified the GL.iNet Flint 3, but that does
++not validate this Wi-Fi-only fork. No hardware compatibility is claimed for this
++fork yet. Compatibility is based on runtime capabilities rather than vendor name. See
+ [compatibility](docs/compatibility.md) for the evidence required before a
+ device is claimed as supported.
+ 
+@@ -160,8 +149,9 @@ router operator decides whether to enable it for their network. See
+ 
+ ## Install on a router
+ 
+-Direct installation of a release package is the primary installation method.
+-This avoids depending on a router vendor's package registry being current.
++This fork does not yet publish a tested release package. Do not install the
++upstream project's package: it includes wired tracking and is not this fork.
++Wait for a fork-specific build for the exact router firmware and architecture.
+ 
+ 1. On the router, inspect its accepted package architectures:
+ 
+@@ -170,13 +160,12 @@ This avoids depending on a router vendor's package registry being current.
+    opkg print-architecture          # OpenWrt 24.10 and older
+    ```
+ 
+-2. Download the package for your router target and its published SHA-256 value
+-   from the
+-   [GitHub Releases page](https://github.com/theoabw/openwrt-presence-agent/releases)
+-   to your computer. Do not install a package built for a different target.
++2. **Do not install upstream release packages.** This Wi-Fi-only fork does not
++   yet publish a tested binary release. A fork-specific package must be built
++   for the exact router firmware and architecture before installation.
+ 
+-3. Verify the download using the checksum published with that release, then
+-   copy the package to the router and install it locally:
++3. Once a fork-specific release is available, verify its published checksum,
++   then copy the package to the router and install it locally:
+ 
+    ```sh
+    scp openwrt-presence-agent_VERSION-RELEASE_ARCH.apk root@ROUTER:/tmp/
+diff --git a/api/README.md b/api/README.md
+index 4241401166942fabbe5693b70a88b80aa2e96926..c5764397c77b7aafb763fd89ec510f2e2c3c57ac 100644
+--- a/api/README.md
++++ b/api/README.md
+@@ -15,10 +15,8 @@ changes, the connection closes, or a sequence gap is detected. Consumers must
+ also check health and retry state endpoints that return HTTP 503 while the
+ initial authoritative Wi-Fi snapshot is unavailable.
+ 
+-`GET /v1/info` advertises separate `wifi_snapshot`, `wifi_events`,
+-`wired_snapshot`, and `wired_events` capabilities. Wired events include fresh
+-Linux route-neighbor reachability and active ARP replies; wired snapshots are
+-the authoritative active-probe reconciliation.
++`GET /v1/info` advertises `wifi_snapshot` and `wifi_events` capabilities. This
++Wi-Fi-only build does not observe Ethernet clients.
+ 
+ Timestamps are UTC RFC 3339 values. Client IDs use the form
+ `mac:aa:bb:cc:dd:ee:ff`. The nullable `present` field is `null` when provider
+diff --git a/api/contract_test.go b/api/contract_test.go
+index 3ff098c56220831ef7e4310c9c392a361c9c3c2b..d1611a65ee372e0d0ede20644e6d9de0186b2cab 100644
+--- a/api/contract_test.go
++++ b/api/contract_test.go
+@@ -43,11 +43,9 @@ func TestV1ContractFixtureMatchesPublicTypes(t *testing.T) {
+ 		t.Fatalf("invalid info fixture: %#v", fixture.Info)
+ 	}
+ 	required := map[string]bool{
+-		"wifi_snapshot":  false,
+-		"wifi_events":    false,
+-		"wired_snapshot": false,
+-		"wired_events":   false,
+-		"websocket":      false,
++		"wifi_snapshot": false,
++		"wifi_events":   false,
++		"websocket":     false,
+ 	}
+ 	for _, capability := range fixture.Info.Capabilities {
+ 		if _, ok := required[capability]; ok {
+@@ -59,7 +57,7 @@ func TestV1ContractFixtureMatchesPublicTypes(t *testing.T) {
+ 			t.Fatalf("fixture missing capability %q", capability)
+ 		}
+ 	}
+-	if len(fixture.Snapshot.Clients) != 2 || len(fixture.Events) != 3 {
++	if len(fixture.Snapshot.Clients) != 1 || len(fixture.Events) != 3 {
+ 		t.Fatalf("fixture shape = %d clients, %d events", len(fixture.Snapshot.Clients), len(fixture.Events))
+ 	}
+ 	if fixture.Events[0].Type != "stream.hello" ||
+diff --git a/api/fixtures/v1.json b/api/fixtures/v1.json
+index fac1efdd0b41a5f574b1541f24627987f65e0b92..c1af25c2e4c28c1450ddf80396fa2af79a282b0b 100644
+--- a/api/fixtures/v1.json
++++ b/api/fixtures/v1.json
+@@ -9,8 +9,6 @@
+     "capabilities": [
+       "wifi_snapshot",
+       "wifi_events",
+-      "wired_snapshot",
+-      "wired_events",
+       "websocket"
+     ]
+   },
+@@ -35,23 +33,6 @@
+         ],
+         "first_seen_at": "2026-07-23T12:00:00Z",
+         "last_seen_at": "2026-07-23T12:00:00Z"
+-      },
+-      {
+-        "id": "mac:02:00:00:00:00:02",
+-        "state": "present",
+-        "present": true,
+-        "connections": [
+-          {
+-            "id": "wired-arp:br-lan",
+-            "provider": "wired-arp",
+-            "source_instance": "br-lan",
+-            "connected_at": "2026-07-23T12:00:00Z",
+-            "last_seen_at": "2026-07-23T12:00:00Z",
+-            "stale": false
+-          }
+-        ],
+-        "first_seen_at": "2026-07-23T12:00:00Z",
+-        "last_seen_at": "2026-07-23T12:00:00Z"
+       }
+     ]
+   },
+@@ -62,7 +43,10 @@
+       "stream_epoch": "ffeeddccbbaa99887766554433221100",
+       "sequence": 4,
+       "timestamp": "2026-07-23T12:00:00Z",
+-      "data": {"protocol_version": "v1", "replay": false}
++      "data": {
++        "protocol_version": "v1",
++        "replay": false
++      }
+     },
+     {
+       "type": "state.snapshot",
+@@ -91,23 +75,6 @@
+             ],
+             "first_seen_at": "2026-07-23T12:00:00Z",
+             "last_seen_at": "2026-07-23T12:00:00Z"
+-          },
+-          {
+-            "id": "mac:02:00:00:00:00:02",
+-            "state": "present",
+-            "present": true,
+-            "connections": [
+-              {
+-                "id": "wired-arp:br-lan",
+-                "provider": "wired-arp",
+-                "source_instance": "br-lan",
+-                "connected_at": "2026-07-23T12:00:00Z",
+-                "last_seen_at": "2026-07-23T12:00:00Z",
+-                "stale": false
+-              }
+-            ],
+-            "first_seen_at": "2026-07-23T12:00:00Z",
+-            "last_seen_at": "2026-07-23T12:00:00Z"
+           }
+         ]
+       }
+diff --git a/api/openapi.yaml b/api/openapi.yaml
+index fc4e1e527c71d54d80d11b49ba67bb6937f5c50e..054c2fb24c624072bb173dab2906c25b05913662 100644
+--- a/api/openapi.yaml
++++ b/api/openapi.yaml
+@@ -159,9 +159,7 @@ components:
+           required:
+             - provider
+             - reconcile_interval
+-            - wired_reconcile_interval
+             - discovery_interval
+-            - lan_interface
+             - max_clients
+             - max_http_connections
+             - provider_queue_size
+@@ -171,9 +169,7 @@ components:
+           properties:
+             provider: { const: ubus }
+             reconcile_interval: { type: string }
+-            wired_reconcile_interval: { type: string }
+             discovery_interval: { type: string }
+-            lan_interface: { type: string }
+             max_clients: { type: integer, minimum: 1 }
+             max_http_connections: { type: integer, minimum: 1 }
+             provider_queue_size: { type: integer, minimum: 1 }
+diff --git a/docs/api.md b/docs/api.md
+index 6d46a925202ce0cf75c82e15e1452b7d78fe3770..10ab69536f59c1204a1797cf11c3eff76b0dbdfb 100644
+--- a/docs/api.md
++++ b/docs/api.md
+@@ -10,8 +10,7 @@ Before the first successful authoritative Wi-Fi snapshot, state endpoints
+ return HTTP 503 rather than exposing an empty snapshot as authoritative. Each
+ client has provider-independent connections and a derived state:
+ 
+-- `present` / `present: true`: at least one current Wi-Fi connection or freshly
+-  confirmed Ethernet connection exists;
++- `present` / `present: true`: at least one current Wi-Fi association exists;
+ - `absent` / `present: false`: an authoritative snapshot or scoped event
+   established that no discovered connection remains;
+ - `unknown` / `present: null`: provider failure made the retained evidence
+diff --git a/docs/compatibility.md b/docs/compatibility.md
+index 2efd66659087930e2f837fc4ddd139259fa840f0..a4537e993b0cfe2c9fb559a342166b2e3148d928 100644
+--- a/docs/compatibility.md
++++ b/docs/compatibility.md
+@@ -1,6 +1,6 @@
+ # Compatibility and troubleshooting
+ 
+-The initial provider requires:
++The Wi-Fi-only provider requires:
+ 
+ - UCI and `procd` for native configuration and supervision;
+ - an executable ubus client, `/bin/ubus` by default;
+@@ -8,11 +8,10 @@ The initial provider requires:
+ - a `get_clients` method on each discovered object; and
+ - a hostapd global control socket, `/var/run/hostapd/global` by default, that accepts
+   `ATTACH` and emits `IFNAME`-scoped `AP-STA-CONNECTED` and
+-  `AP-STA-DISCONNECTED` events;
+-- an `arping` executable, `/usr/bin/arping` by default;
+-- a dnsmasq-compatible lease file, `/tmp/dhcp.leases` by default; and
+-- a LAN interface, `br-lan` by default, supporting ARP and Linux route-netlink
+-  neighbor notifications.
++  `AP-STA-DISCONNECTED` events.
++
++This fork does not require `arping`, DHCP lease files, Linux neighbor events,
++raw sockets for ARP/netlink, or a configured LAN bridge for presence.
+ 
+ The reply socket that carries hostapd events needs write access from hostapd.
+ On stock OpenWrt, hostapd runs inside a `ujail` as the `network` user while the
+@@ -22,10 +21,8 @@ group already matches, or the ownership cannot be changed, it keeps owner-only
+ permissions. Releases before `v0.3.1` used owner-only permissions and could not
+ receive Wi-Fi events in that configuration.
+ 
+-The daemon runs as root under `procd`. Raw sockets are required for `AF_NETLINK`
+-neighbor notifications and for `arping`, so the process cannot drop that access
+-without disabling wired presence. The API itself remains read-only and
+-consumers need no elevated permissions.
++The daemon runs under `procd` with the package service configuration. The API
++itself remains read-only and consumers need no elevated permissions.
+ 
+ The daemon enumerates objects and never requires configured radio or interface
+ names. Event `IFNAME` values are accepted only when they match a currently
+@@ -33,8 +30,8 @@ discovered `hostapd.*` object. It deliberately does not call broad
+ wireless-status methods because some vendor firmware includes plaintext
+ wireless keys in those responses.
+ 
+-The command, socket, lease-file, and LAN-interface paths are configurable; this
+-avoids requiring vendor firmware to use the vanilla filesystem layout.
++The ubus command and hostapd socket paths are configurable; this avoids
++requiring vendor firmware to use the vanilla filesystem layout.
+ 
+ The provider intentionally uses two local hostapd interfaces: ubus provides
+ structured discovery and authoritative snapshots, while the standard hostapd
+@@ -72,13 +69,10 @@ router as hardware-tested based solely on this matrix.
+ |---|---|---|---|---|---|
+ | GL.iNet Flint 3 (`GL-BE9300`) | 4.9.0 | `23.05-SNAPSHOT` | `5.4.213` | `ipq53xx/generic` | `aarch64_cortex-a53_neon-vfpv4` |
+ 
+-Package installation, `procd` startup, dynamic discovery across all active BSS
+-instances, authoritative Wi-Fi and wired snapshots, low-latency Wi-Fi events,
+-wired sleep/wake cycles, Wi-Fi exclusion from wired probes, API consumption,
+-observer restart, and wireless reload have been verified on this platform.
+-The wired tests used `br-lan`, dnsmasq leases, active ARP, and kernel
+-route-neighbor notifications. Their observed timing is platform evidence, not a
+-guarantee for other switches, NICs, or operating systems.
++The upstream full-featured agent was hardware-tested on this platform. That
++result does not certify this Wi-Fi-only fork build or any other router. This fork
++requires its own installation, snapshot, association, disassociation, roaming,
++restart, and wireless-reload tests before claiming hardware compatibility.
+ 
+ This is currently the complete hardware-tested list. In particular, the Flint
+ 2 has not been live-tested by the project. Availability of a matching SDK-built
+@@ -103,8 +97,6 @@ hostnames, and other identifying data. Include:
+ - whether installation and `procd` startup succeeded;
+ - whether initial snapshots, association, disassociation, and local roaming
+   were observed;
+-- whether wired sleep, wake, power-off, and cable removal were detected, and
+-  which LAN bridge/interface and lease service were used;
+ - whether reconnecting a consumer, restarting the observer, and reloading
+   wireless recovered correctly; and
+ - any sanitized errors, alternate socket paths, or provider behavior.
+@@ -124,11 +116,10 @@ HTTP 503 from `/v1/health` means no authoritative snapshot is available. Check
+ permissions, hostapd global-socket access, timeouts, malformed responses, or
+ configured output limits.
+ 
+-A degraded or unavailable `wired-arp` provider indicates that the configured
+-lease file, LAN interface, or `arping` executable could not be used. A working
+-netlink event listener accelerates positive detection but is not required for
+-correctness; the active snapshot remains the recovery path. Static-address
+-clients should have a dnsmasq reservation so they remain eligible for probes.
++A degraded or unavailable `ubus-hostapd` provider indicates that hostapd
++objects, `get_clients`, or the global control socket could not be used. Check
++`/v1/providers` and the service log; the provider keeps rediscovering,
++reattaching to the event socket, and reconciling without terminating the API.
+ 
+ An overall `status: degraded` means the API retains a prior snapshot but
+ provider evidence is currently uncertain. The provider keeps rediscovering,
+diff --git a/docs/configuration.md b/docs/configuration.md
+index 57bfbd6bfa7f8d54d9d8977dc220e523b06240f5..7526740b4206e032fe5186370e758dd25fa3e3c1 100644
+--- a/docs/configuration.md
++++ b/docs/configuration.md
+@@ -1,7 +1,7 @@
+ # Configuration and credentials
+ 
+-UCI section `openwrt-presence-agent.main` is authoritative on OpenWrt. The init
+-script converts each option to an explicit daemon argument.
++This fork is Wi-Fi-only. UCI section `openwrt-presence-agent.main` is authoritative
++on OpenWrt. The init script converts each option to an explicit daemon argument.
+ 
+ | Option | Default | Bounds and meaning |
+ |---|---:|---|
+@@ -14,12 +14,6 @@ script converts each option to an explicit daemon argument.
+ | `agent_id_file` | `/etc/openwrt-presence-agent/agent-id` | Absolute stable-ID path. |
+ | `ubus_path` | `/bin/ubus` | Absolute path to the local ubus client. |
+ | `hostapd_socket` | `/var/run/hostapd/global` | Absolute path to the hostapd global control socket. |
+-| `arping_path` | `/usr/bin/arping` | Absolute path to the packaged active ARP probe. |
+-| `dhcp_leases_file` | `/tmp/dhcp.leases` | Absolute dnsmasq lease file used to find wired probe candidates. |
+-| `lan_interface` | `br-lan` | Interface on which wired clients are probed. |
+-| `provider` | `ubus` | Only implemented provider. |
+-| `reconcile_interval` | `30s` | At least one second. |
+-| `wired_reconcile_interval` | `2s` | Active Ethernet probe cycle; at least one second. |
+ | `discovery_interval` | `10s` | At least one second. |
+ | `command_timeout` | `5s` | At least one second. |
+ | `max_command_output` | `1048576` | 4 KiB–16 MiB. |
+@@ -36,30 +30,11 @@ Invalid values stop startup with a clear error. The listener deliberately does
+ not derive or guess a LAN address: ambiguous automatic binding falls back to
+ loopback through the packaged default.
+ 
+-Ethernet presence is intentionally stricter than lease or stale neighbor-table
+-presence. A fresh Linux `NUD_REACHABLE` IP-neighbor notification can mark a
+-wired client present immediately. Every `wired_reconcile_interval`, the agent
+-also sends one ARP request to each eligible leased address on `lan_interface`;
+-a fresh reply confirms presence and the completed sweep confirms absence. An
+-unexpired DHCP lease, stale/failed neighbor entry, or bridge forwarding entry
+-never counts as online.
+-
+-The two-second default provides approximately one-second average sampling
+-delay. Offline detection can additionally require the roughly one-second ARP
+-timeout, so its practical worst case is about three seconds plus scheduling
+-overhead. Wake detection can be faster when the client generates a fresh
+-neighbor event, but operating-system and NIC resume time remains outside the
+-agent's control. Static-address clients need a dnsmasq lease/reservation for
+-active probing, although fresh kernel neighbor events can discover them while
+-they are communicating.
+-
+-Clients currently associated with any hostapd BSS are excluded before wired
+-probes are launched. Their presence remains entirely event-driven, so the wired
+-fallback cannot add latency to Wi-Fi disconnects or local roaming.
+-On startup, wired probing waits for either the first authoritative hostapd
+-snapshot or a definitive Wi-Fi-unavailable status. This prevents an initial
+-wired sweep from racing the Wi-Fi exclusion inventory without blocking
+-Ethernet indefinitely on a router with unusable radios.
++The agent observes Wi-Fi association only. It dynamically discovers all
++`hostapd.*` ubus objects, obtains authoritative `get_clients` snapshots, and
++subscribes to the hostapd global control socket for association events. It does
++not read DHCP leases, inspect Linux neighbor tables, send ARP probes, or track
++Ethernet clients.
+ 
+ ## Reconnect grace
+ 
+@@ -81,8 +56,6 @@ reconnection:
+   path.
+ - A provider becoming unavailable is stream-integrity loss, not a client
+   departure, and is never delayed.
+-- Wired departures are unaffected: they are already actively ARP-confirmed and
+-  announced immediately, so real disconnects on Ethernet are never delayed.
+ 
+ The mechanism is vendor-neutral: it does not parse vendor log messages and
+ works on any OpenWrt router regardless of radio driver. Because authoritative
+diff --git a/docs/installation.md b/docs/installation.md
+index 3358cdd8fe437e426dd4067310ec766bf8ed9b75..492db4ad6b48f5f15c40a9da490ddd030627b9d2 100644
+--- a/docs/installation.md
++++ b/docs/installation.md
+@@ -1,15 +1,20 @@
+ # Installation and lifecycle
+ 
++> [!WARNING]
++> This Wi-Fi-only fork does not yet publish a tested release package. Do not install
++> packages from the upstream project release page; those binaries include the
++> wired provider and are not builds of this fork. Wait for a fork-specific package
++> built and tested for the exact router firmware and architecture.
++
+ The intended installation unit is a native OpenWrt package: `.apk` on OpenWrt
+-25.12 and newer, or `.ipk` on OpenWrt 24.10 and older. Direct installation
+-from a release is the primary installation path because vendor package
+-registries may lag or omit the package.
++25.12 and newer, or `.ipk` on OpenWrt 24.10 and older. This fork has not yet
++published a release package.
+ 
+ | Installation path | When it applies |
+ |---|---|
+-| Release package asset | A published asset matches the router target. This is the guaranteed path for every release. |
++| Fork release package asset | A published fork asset matches the router target. No fork release is published yet. |
+ | OpenWrt package feed | The firmware's configured feed already provides `openwrt-presence-agent` at the intended version. Availability in a feed is not implied by a release. |
+-| GL.iNet vendor `.ipk` | Only on the GL.iNet Flint 3 firmware the asset was built for. This vendor build does not belong on standard OpenWrt. |
++| Upstream vendor `.ipk` | Not compatible with this Wi-Fi-only fork. Do not use it. |
+ 
+ ## Choose and verify a package
+ 
+@@ -21,12 +26,10 @@ apk --print-arch                 # OpenWrt 25.12+
+ opkg print-architecture          # OpenWrt 24.10 and older
+ ```
+ 
+-Download the matching package and its published SHA-256 value from the
+-[GitHub Releases page](https://github.com/theoabw/openwrt-presence-agent/releases)
+-to a trusted computer. The package target must match the router firmware; a
+-similar router model name is not sufficient. If no release asset matches, do
+-not force installation. Follow the [package build guide](development.md) or
+-open a compatibility request instead.
++When a fork-specific release is published, download its matching package and
++SHA-256 value from the [fork Releases page](https://github.com/rootkgh/openwrt-presence-agent/releases).
++The package target must match the router firmware; a similar router model name
++is not sufficient. Do not substitute an upstream release package.
+ 
+ From the directory containing the downloads, calculate the package checksum:
+ 
+@@ -163,11 +166,9 @@ provides the intended version.
+ 
+ Stopping and restarting creates a new stream epoch and a new internally
+ consistent initial stream snapshot. Provider reconciliation establishes
+-authoritative Wi-Fi and wired state after startup. Wired probing begins after
+-the initial Wi-Fi inventory is available, so associated Wi-Fi clients are not
+-duplicated as Ethernet connections. Provider failures are retried inside the
+-daemon; `procd` applies a bounded respawn policy if the whole process fails. UCI
+-changes restart the service through a reload trigger.
++authoritative Wi-Fi state after startup. Provider failures are retried inside
++the daemon; `procd` applies a bounded respawn policy if the whole process fails.
++UCI changes restart the service through a reload trigger.
+ 
+ Normal package removal follows OpenWrt conffile policy and preserves modified
+ configuration:
+diff --git a/docs/performance.md b/docs/performance.md
+index 8b717e663e70725193ba90c039ef0d8c51f86c08..76222ab2e8d0b665116f613fea2017a8ba23beb5 100644
+--- a/docs/performance.md
++++ b/docs/performance.md
+@@ -1,17 +1,19 @@
+ # Performance
+ 
++> [!NOTE]
++> The measurements below are inherited from the upstream full-featured project
++> and are not measurements of this Wi-Fi-only fork or of the W1700K / BE5000.
++> Do not use them as a performance claim for this fork until it is measured on
++> the target hardware.
++
+ Performance results in this document are measurements from named hardware and
+ software combinations, not guarantees for every OpenWrt or Home Assistant
+ installation. The scripts under `scripts/performance/` are the source of truth
+ for reproducing the methodology.
+ 
+-The published aggregate latency results below cover the Wi-Fi event path.
+-Ethernet uses a different hybrid path: fresh Linux neighbor events may report
+-reachability immediately, while a two-second ARP cycle and approximately
+-one-second failure timeout bound silent-client reconciliation. End-to-end wired
+-wake time also includes operating-system, firmware, and NIC readiness. No
+-aggregate wired latency benchmark is published yet; controlled Flint 3
+-sleep/wake testing established functional behavior only.
++The published aggregate latency results below cover the upstream Wi-Fi event
++path. This fork keeps that provider path but has not yet been benchmarked as a
++separate build.
+ 
+ ## July 2026 measurement
+ 
+diff --git a/internal/api/server.go b/internal/api/server.go
+index 57f8286048c6a684bf85fa371fcedbe1a6823f21..a21691f6a93332dd81303a4f4bc18db1dfff8a1f 100644
+--- a/internal/api/server.go
++++ b/internal/api/server.go
+@@ -78,7 +78,7 @@ func (s *Server) info(w http.ResponseWriter, _ *http.Request) {
+ 		"agent_id": s.agentID, "version": s.version,
+ 		"capabilities": []string{
+ 			"wifi_snapshot", "wifi_events",
+-			"wired_snapshot", "wired_events", "websocket",
++			"websocket",
+ 		},
+ 	})
+ }
+@@ -147,18 +147,16 @@ func (s *Server) diagnostics(w http.ResponseWriter, _ *http.Request) {
+ 		"uptime_seconds": int64(time.Since(s.startedAt).Seconds()),
+ 		"listener":       map[string]any{"address": s.config.ListenAddress, "port": s.config.Port},
+ 		"configuration": map[string]any{
+-			"provider":                 s.config.Provider,
+-			"reconcile_interval":       s.config.ReconcileInterval.String(),
+-			"wired_reconcile_interval": s.config.WiredReconcileInterval.String(),
+-			"discovery_interval":       s.config.DiscoveryInterval.String(),
+-			"lan_interface":            s.config.LANInterface,
+-			"max_clients":              s.config.MaxClients,
+-			"max_http_connections":     s.config.MaxHTTPConnections,
+-			"provider_queue_size":      s.config.ProviderQueueSize,
+-			"max_stream_clients":       s.config.MaxStreamClients,
+-			"stream_queue_size":        s.config.StreamQueueSize,
+-			"reconnect_grace":          s.config.ReconnectGrace.String(),
+-			"authentication":           "bearer",
++			"provider":             s.config.Provider,
++			"reconcile_interval":   s.config.ReconcileInterval.String(),
++			"discovery_interval":   s.config.DiscoveryInterval.String(),
++			"max_clients":          s.config.MaxClients,
++			"max_http_connections": s.config.MaxHTTPConnections,
++			"provider_queue_size":  s.config.ProviderQueueSize,
++			"max_stream_clients":   s.config.MaxStreamClients,
++			"stream_queue_size":    s.config.StreamQueueSize,
++			"reconnect_grace":      s.config.ReconnectGrace.String(),
++			"authentication":       "bearer",
+ 		},
+ 		"providers": s.engine.Providers(), "state": s.engine.Stats(),
+ 		"authentication_failures": s.auth.Failures(),
+diff --git a/internal/api/server_test.go b/internal/api/server_test.go
+index 84e049a69a9dcc3ccb28254169365e21acae8509..34395eadd3333b2f64dea22f23a1273771902f3a 100644
+--- a/internal/api/server_test.go
++++ b/internal/api/server_test.go
+@@ -46,6 +46,27 @@ func TestAPIRequiresAuthentication(t *testing.T) {
+ 	if got := request(t, server.http.Handler, "/v1/info", testToken).Code; got != http.StatusOK {
+ 		t.Fatalf("status = %d", got)
+ 	}
++	response := request(t, server.http.Handler, "/v1/info", testToken)
++	var info struct {
++		Capabilities []string `json:"capabilities"`
++	}
++	if err := json.Unmarshal(response.Body.Bytes(), &info); err != nil {
++		t.Fatal(err)
++	}
++	seen := make(map[string]bool, len(info.Capabilities))
++	for _, capability := range info.Capabilities {
++		seen[capability] = true
++	}
++	for _, capability := range []string{"wifi_snapshot", "wifi_events", "websocket"} {
++		if !seen[capability] {
++			t.Errorf("missing capability %q", capability)
++		}
++	}
++	for _, capability := range []string{"wired_snapshot", "wired_events"} {
++		if seen[capability] {
++			t.Errorf("Wi-Fi-only API advertises unsupported capability %q", capability)
++		}
++	}
+ }
+ 
+ func TestHealthReadinessAndDegradation(t *testing.T) {
+diff --git a/internal/config/config.go b/internal/config/config.go
+index 1990dc4748c02b15cfa7c3d70b80f30961abf69b..f42abb6aaba0e835f687933e4391aad7a623163f 100644
+--- a/internal/config/config.go
++++ b/internal/config/config.go
+@@ -12,31 +12,27 @@ import (
+ )
+ 
+ type Config struct {
+-	ListenAddress          string
+-	Port                   int
+-	TokenFile              string
+-	AgentIDFile            string
+-	UbusPath               string
+-	HostapdSocket          string
+-	ArpingPath             string
+-	DHCPLeasesFile         string
+-	LANInterface           string
+-	MDNS                   bool
+-	MDNSInterface          string
+-	Provider               string
+-	ReconcileInterval      time.Duration
+-	WiredReconcileInterval time.Duration
+-	DiscoveryInterval      time.Duration
+-	CommandTimeout         time.Duration
+-	MaxCommandOutput       int64
+-	MaxEventBytes          int
+-	MaxClients             int
+-	MaxHTTPConnections     int
+-	ProviderQueueSize      int
+-	MaxStreamClients       int
+-	StreamQueueSize        int
+-	LogLevel               string
+-	ReconnectGrace         time.Duration
++	ListenAddress      string
++	Port               int
++	TokenFile          string
++	AgentIDFile        string
++	UbusPath           string
++	HostapdSocket      string
++	MDNS               bool
++	MDNSInterface      string
++	Provider           string
++	ReconcileInterval  time.Duration
++	DiscoveryInterval  time.Duration
++	CommandTimeout     time.Duration
++	MaxCommandOutput   int64
++	MaxEventBytes      int
++	MaxClients         int
++	MaxHTTPConnections int
++	ProviderQueueSize  int
++	MaxStreamClients   int
++	StreamQueueSize    int
++	LogLevel           string
++	ReconnectGrace     time.Duration
+ }
+ 
+ func Default() Config {
+@@ -46,14 +42,10 @@ func Default() Config {
+ 		AgentIDFile:       "/etc/openwrt-presence-agent/agent-id",
+ 		UbusPath:          "/bin/ubus",
+ 		HostapdSocket:     "/var/run/hostapd/global",
+-		ArpingPath:        "/usr/bin/arping",
+-		DHCPLeasesFile:    "/tmp/dhcp.leases",
+-		LANInterface:      "br-lan",
+ 		MDNSInterface:     "br-lan",
+ 		Provider:          "ubus",
+-		ReconcileInterval: 30 * time.Second, WiredReconcileInterval: 2 * time.Second,
+-		DiscoveryInterval: 10 * time.Second,
+-		CommandTimeout:    5 * time.Second, MaxCommandOutput: 1024 * 1024,
++		ReconcileInterval: 30 * time.Second, DiscoveryInterval: 10 * time.Second,
++		CommandTimeout: 5 * time.Second, MaxCommandOutput: 1024 * 1024,
+ 		MaxEventBytes: 64 * 1024, MaxClients: 512,
+ 		MaxHTTPConnections: 16, ProviderQueueSize: 256,
+ 		MaxStreamClients: 4, StreamQueueSize: 64, LogLevel: "info",
+@@ -70,14 +62,10 @@ func Parse(args []string) (Config, error) {
+ 	fs.StringVar(&c.AgentIDFile, "agent-id-file", c.AgentIDFile, "stable agent identity file")
+ 	fs.StringVar(&c.UbusPath, "ubus-path", c.UbusPath, "absolute ubus executable path")
+ 	fs.StringVar(&c.HostapdSocket, "hostapd-socket", c.HostapdSocket, "absolute hostapd global control socket path")
+-	fs.StringVar(&c.ArpingPath, "arping-path", c.ArpingPath, "absolute arping executable path")
+-	fs.StringVar(&c.DHCPLeasesFile, "dhcp-leases-file", c.DHCPLeasesFile, "absolute dnsmasq leases file path")
+-	fs.StringVar(&c.LANInterface, "lan-interface", c.LANInterface, "LAN interface used for Ethernet reachability probes")
+ 	fs.BoolVar(&c.MDNS, "mdns", c.MDNS, "advertise the API over mDNS/DNS-SD")
+ 	fs.StringVar(&c.MDNSInterface, "mdns-interface", c.MDNSInterface, "interface used for mDNS advertisement")
+ 	fs.StringVar(&c.Provider, "provider", c.Provider, "observation provider")
+ 	fs.DurationVar(&c.ReconcileInterval, "reconcile-interval", c.ReconcileInterval, "snapshot reconciliation interval")
+-	fs.DurationVar(&c.WiredReconcileInterval, "wired-reconcile-interval", c.WiredReconcileInterval, "active Ethernet reconciliation interval")
+ 	fs.DurationVar(&c.DiscoveryInterval, "discovery-interval", c.DiscoveryInterval, "object discovery interval")
+ 	fs.DurationVar(&c.CommandTimeout, "command-timeout", c.CommandTimeout, "ubus call timeout")
+ 	fs.Int64Var(&c.MaxCommandOutput, "max-command-output", c.MaxCommandOutput, "maximum ubus response bytes")
+@@ -117,23 +105,13 @@ func (c Config) Validate() error {
+ 	if c.HostapdSocket == "" || c.HostapdSocket[0] != '/' {
+ 		return fmt.Errorf("hostapd-socket must be an absolute path")
+ 	}
+-	if c.ArpingPath == "" || c.ArpingPath[0] != '/' {
+-		return fmt.Errorf("arping-path must be an absolute path")
+-	}
+-	if c.DHCPLeasesFile == "" || c.DHCPLeasesFile[0] != '/' {
+-		return fmt.Errorf("dhcp-leases-file must be an absolute path")
+-	}
+-	if c.LANInterface == "" || strings.ContainsAny(c.LANInterface, " \t\r\n/") {
+-		return fmt.Errorf("lan-interface must be a valid interface name")
+-	}
+ 	if c.MDNSInterface == "" || strings.ContainsAny(c.MDNSInterface, " \t\r\n/") {
+ 		return fmt.Errorf("mdns-interface must be a valid interface name")
+ 	}
+ 	if c.Provider != "ubus" {
+ 		return fmt.Errorf("unsupported provider %q", c.Provider)
+ 	}
+-	if c.ReconcileInterval < time.Second || c.WiredReconcileInterval < time.Second ||
+-		c.DiscoveryInterval < time.Second || c.CommandTimeout < time.Second {
++	if c.ReconcileInterval < time.Second || c.DiscoveryInterval < time.Second || c.CommandTimeout < time.Second {
+ 		return fmt.Errorf("timeouts and intervals must be at least 1s")
+ 	}
+ 	if c.MaxCommandOutput < 4096 || c.MaxCommandOutput > 16*1024*1024 {
+diff --git a/internal/config/config_test.go b/internal/config/config_test.go
+index d295a0942e0a4c40797a0f4bba921ff6a4d3380e..3f80356744c2301f3be2de3bb8b399ffd8d60cfd 100644
+--- a/internal/config/config_test.go
++++ b/internal/config/config_test.go
+@@ -44,30 +44,26 @@ func TestUCIDefaultsMatchBinaryDefaults(t *testing.T) {
+ 
+ 	c := Default()
+ 	expected := map[string]string{
+-		"listen_address":           c.ListenAddress,
+-		"port":                     strconv.Itoa(c.Port),
+-		"token_file":               c.TokenFile,
+-		"agent_id_file":            c.AgentIDFile,
+-		"ubus_path":                c.UbusPath,
+-		"hostapd_socket":           c.HostapdSocket,
+-		"arping_path":              c.ArpingPath,
+-		"dhcp_leases_file":         c.DHCPLeasesFile,
+-		"lan_interface":            c.LANInterface,
+-		"mdns_interface":           c.MDNSInterface,
+-		"provider":                 c.Provider,
+-		"reconcile_interval":       c.ReconcileInterval.String(),
+-		"wired_reconcile_interval": c.WiredReconcileInterval.String(),
+-		"discovery_interval":       c.DiscoveryInterval.String(),
+-		"command_timeout":          c.CommandTimeout.String(),
+-		"max_command_output":       strconv.FormatInt(c.MaxCommandOutput, 10),
+-		"max_event_bytes":          strconv.Itoa(c.MaxEventBytes),
+-		"max_clients":              strconv.Itoa(c.MaxClients),
+-		"max_http_connections":     strconv.Itoa(c.MaxHTTPConnections),
+-		"provider_queue_size":      strconv.Itoa(c.ProviderQueueSize),
+-		"max_stream_clients":       strconv.Itoa(c.MaxStreamClients),
+-		"stream_queue_size":        strconv.Itoa(c.StreamQueueSize),
+-		"log_level":                c.LogLevel,
+-		"reconnect_grace":          c.ReconnectGrace.String(),
++		"listen_address":       c.ListenAddress,
++		"port":                 strconv.Itoa(c.Port),
++		"token_file":           c.TokenFile,
++		"agent_id_file":        c.AgentIDFile,
++		"ubus_path":            c.UbusPath,
++		"hostapd_socket":       c.HostapdSocket,
++		"mdns_interface":       c.MDNSInterface,
++		"provider":             c.Provider,
++		"reconcile_interval":   c.ReconcileInterval.String(),
++		"discovery_interval":   c.DiscoveryInterval.String(),
++		"command_timeout":      c.CommandTimeout.String(),
++		"max_command_output":   strconv.FormatInt(c.MaxCommandOutput, 10),
++		"max_event_bytes":      strconv.Itoa(c.MaxEventBytes),
++		"max_clients":          strconv.Itoa(c.MaxClients),
++		"max_http_connections": strconv.Itoa(c.MaxHTTPConnections),
++		"provider_queue_size":  strconv.Itoa(c.ProviderQueueSize),
++		"max_stream_clients":   strconv.Itoa(c.MaxStreamClients),
++		"stream_queue_size":    strconv.Itoa(c.StreamQueueSize),
++		"log_level":            c.LogLevel,
++		"reconnect_grace":      c.ReconnectGrace.String(),
+ 	}
+ 	for name, want := range expected {
+ 		if got := values[name]; got != want {
+@@ -132,20 +128,22 @@ func TestPackagedTokenGenerationNeedsOnlyBusyBoxDefaults(t *testing.T) {
+ 	}
+ }
+ 
+-func TestPackagedArpingDependencyAndPath(t *testing.T) {
++func TestPackagedAgentHasNoWiredDependencies(t *testing.T) {
+ 	makefile, err := os.ReadFile("../../packaging/openwrt/Makefile")
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	if !strings.Contains(string(makefile), "+iputils-arping") {
+-		t.Error("OpenWrt package does not depend on iputils-arping")
++	if strings.Contains(string(makefile), "iputils-arping") || strings.Contains(string(makefile), " +arping") {
++		t.Fatal("Wi-Fi-only package must not depend on an ARP utility")
+ 	}
+-	if strings.Contains(string(makefile), " +arping") {
+-		t.Error("OpenWrt package still depends on the nonexistent arping package")
++	configFile, err := os.ReadFile("../../packaging/openwrt/files/openwrt-presence-agent.config")
++	if err != nil {
++		t.Fatal(err)
+ 	}
+-
+-	if got := Default().ArpingPath; got != "/usr/bin/arping" {
+-		t.Errorf("default arping path = %q", got)
++	for _, forbidden := range []string{"arping_path", "dhcp_leases_file", "lan_interface", "wired_reconcile_interval"} {
++		if strings.Contains(string(configFile), forbidden) {
++			t.Errorf("UCI config still contains wired option %q", forbidden)
++		}
+ 	}
+ }
+ 
+diff --git a/internal/engine/engine.go b/internal/engine/engine.go
+index 422a833691b2a04a6795454b0330193850dce172..5babbbd4b4c8e648ceb6791e141aebd66bb358a0 100644
+--- a/internal/engine/engine.go
++++ b/internal/engine/engine.go
+@@ -25,7 +25,7 @@ type Limits struct {
+ 
+ func (e *Engine) Apply(value observation.Observation) error {
+ 	switch value.Kind {
+-	case observation.WiFiAssociated, observation.WiredReachable:
++	case observation.WiFiAssociated:
+ 		return e.Associate(value.Provider, value.SourceInstance, value.ClientID, value.ReceivedAt, "provider_event")
+ 	case observation.WiFiDisassociated:
+ 		e.Disassociate(value.Provider, value.SourceInstance, value.ClientID, value.ReceivedAt, "provider_event")
+@@ -179,7 +179,7 @@ func (e *Engine) ensurePendingLocked(clientID, provider, source string, at time.
+ 
+ // isWiFiProvider reports whether provider is a registered Wi-Fi observer. The
+ // reconnect grace is scoped to Wi-Fi, whose transient timeouts and roams cause
+-// flaps; wired absence is already actively ARP-confirmed and stays immediate.
++// flaps; this observer reports Wi-Fi association only.
+ func (e *Engine) isWiFiProvider(provider string) bool {
+ 	p, ok := e.providers[provider]
+ 	return ok && p.Kind == "wifi"
+diff --git a/internal/engine/engine_test.go b/internal/engine/engine_test.go
+index 68505edda75f706e0efe8de4a89683de7da7c2e1..0d5a71b7ea205ca946108a381a91ddcb4da0e002 100644
+--- a/internal/engine/engine_test.go
++++ b/internal/engine/engine_test.go
+@@ -80,7 +80,7 @@ func TestHealthyProviderSnapshotDoesNotResurrectStaleConnection(t *testing.T) {
+ 	e.SetProvider(protocol.Provider{ID: "ubus", Status: "unavailable"})
+ 
+ 	if err := e.Reconcile(
+-		"wired", map[string][]string{"br-lan": nil}, now.Add(time.Second),
++		"secondary", map[string][]string{"secondary-source": nil}, now.Add(time.Second),
+ 	); err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -95,7 +95,7 @@ func TestProviderFailureRetainsPresenceFromHealthyProvider(t *testing.T) {
+ 	now := time.Now().UTC()
+ 	clientID := "mac:00:11:22:33:44:55"
+ 	_ = e.Associate("ubus", "hostapd.wlan0", clientID, now, "event")
+-	_ = e.Associate("wired", "br-lan", clientID, now, "event")
++	_ = e.Associate("secondary", "secondary-source", clientID, now, "event")
+ 
+ 	e.SetProvider(protocol.Provider{ID: "ubus", Status: "unavailable"})
+ 	got, _ := e.Client(clientID)
+@@ -109,12 +109,12 @@ func TestProviderFailureDoesNotChangeUnrelatedAbsentClient(t *testing.T) {
+ 	now := time.Now().UTC()
+ 	clientID := "mac:00:11:22:33:44:55"
+ 	if err := e.Reconcile(
+-		"wired", map[string][]string{"br-lan": {clientID}}, now,
++		"secondary", map[string][]string{"secondary-source": {clientID}}, now,
+ 	); err != nil {
+ 		t.Fatal(err)
+ 	}
+ 	if err := e.Reconcile(
+-		"wired", map[string][]string{"br-lan": nil}, now.Add(time.Second),
++		"secondary", map[string][]string{"secondary-source": nil}, now.Add(time.Second),
+ 	); err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -130,9 +130,9 @@ func TestDisassociationDoesNotCountRemainingStaleConnection(t *testing.T) {
+ 	e := newTestEngine(t)
+ 	now := time.Now().UTC()
+ 	clientID := "mac:00:11:22:33:44:55"
+-	_ = e.Associate("wired", "br-lan", clientID, now, "event")
++	_ = e.Associate("secondary", "secondary-source", clientID, now, "event")
+ 	_ = e.Associate("ubus", "hostapd.wlan0", clientID, now, "event")
+-	e.SetProvider(protocol.Provider{ID: "wired", Status: "unavailable"})
++	e.SetProvider(protocol.Provider{ID: "secondary", Status: "unavailable"})
+ 
+ 	e.Disassociate("ubus", "hostapd.wlan0", clientID, now.Add(time.Second), "event")
+ 	got, _ := e.Client(clientID)
+@@ -317,7 +317,7 @@ func TestAllStaleClientIsEvictedAtLimit(t *testing.T) {
+ 	}
+ 	e.SetProvider(protocol.Provider{ID: "ubus", Status: "unavailable"})
+ 	if err := e.Associate(
+-		"wired", "br-lan", second, now.Add(time.Second), "event",
++		"secondary", "secondary-source", second, now.Add(time.Second), "event",
+ 	); err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -503,26 +503,26 @@ func TestReconnectGraceSourceReconcileHolds(t *testing.T) {
+ 	}
+ }
+ 
+-func TestReconnectGraceDoesNotHoldWiredDeparture(t *testing.T) {
++func TestReconnectGraceDoesNotHoldOtherProviderDeparture(t *testing.T) {
+ 	e := newGraceEngine(t)
+ 	now := time.Now().UTC()
+ 	clientID := "mac:00:11:22:33:44:55"
+ 	if err := e.Reconcile(
+-		"wired", map[string][]string{"br-lan": {clientID}}, now,
++		"secondary", map[string][]string{"secondary-source": {clientID}}, now,
+ 	); err != nil {
+ 		t.Fatal(err)
+ 	}
+ 	if err := e.Reconcile(
+-		"wired", map[string][]string{"br-lan": nil}, now.Add(time.Second),
++		"secondary", map[string][]string{"secondary-source": nil}, now.Add(time.Second),
+ 	); err != nil {
+ 		t.Fatal(err)
+ 	}
+ 	got, _ := e.Client(clientID)
+ 	if got.State != protocol.StateAbsent || got.Present == nil || *got.Present {
+-		t.Fatalf("wired departure held by reconnect grace = %#v", got)
++		t.Fatalf("other-provider departure held by reconnect grace = %#v", got)
+ 	}
+ 	if e.Stats()["pending_departures"] != 0 {
+-		t.Fatalf("pending_departures for wired = %v", e.Stats()["pending_departures"])
++		t.Fatalf("pending_departures for other provider = %v", e.Stats()["pending_departures"])
+ 	}
+ }
+ 
+diff --git a/internal/observation/observation.go b/internal/observation/observation.go
+index b9dd65cb3407ce15ae3aa1ea91ef853d9dceda65..da716dfbd301045f65adc0365cb043c3c5767a9d 100644
+--- a/internal/observation/observation.go
++++ b/internal/observation/observation.go
+@@ -8,7 +8,6 @@ type Kind string
+ const (
+ 	WiFiAssociated    Kind = "wifi.associated"
+ 	WiFiDisassociated Kind = "wifi.disassociated"
+-	WiredReachable    Kind = "wired.reachable"
+ )
+ 
+ type Confidence string
+diff --git a/internal/providers/provider.go b/internal/providers/provider.go
+index 29e1050ac05e361068cc15ce4becd95cefcb84ba..0227079bc9af297e27d0081aa19f868ffc01016e 100644
+--- a/internal/providers/provider.go
++++ b/internal/providers/provider.go
+@@ -9,7 +9,6 @@ import (
+ 	"github.com/theoabw/openwrt-presence-agent/internal/config"
+ 	"github.com/theoabw/openwrt-presence-agent/internal/observation"
+ 	"github.com/theoabw/openwrt-presence-agent/internal/providers/ubus"
+-	"github.com/theoabw/openwrt-presence-agent/internal/providers/wired"
+ )
+ 
+ // Provider publishes normalized observations until its context is canceled.
+@@ -17,66 +16,16 @@ type Provider interface {
+ 	Run(context.Context) error
+ }
+ 
+-// New constructs the configured observation provider.
++// New constructs the Wi-Fi-only ubus/hostapd observation provider.
+ func New(c config.Config, sink observation.Sink, logger *slog.Logger) (Provider, error) {
+-	switch c.Provider {
+-	case "ubus":
+-		wifiClients := newWiFiAssociations(sink)
+-		wifi := ubus.New(ubus.Config{
+-			UbusPath:          c.UbusPath,
+-			HostapdSocket:     c.HostapdSocket,
+-			ReconcileInterval: c.ReconcileInterval,
+-			DiscoveryInterval: c.DiscoveryInterval,
+-			CommandTimeout:    c.CommandTimeout,
+-			MaxCommandOutput:  c.MaxCommandOutput,
+-			MaxEventBytes:     c.MaxEventBytes,
+-			MaxClients:        c.MaxClients,
+-			QueueSize:         c.ProviderQueueSize,
+-		}, wifiClients, logger)
+-		ethernet := wired.New(wired.Config{
+-			ArpingPath: c.ArpingPath, LeasesFile: c.DHCPLeasesFile,
+-			Interface: c.LANInterface, Interval: c.WiredReconcileInterval,
+-			CommandTimeout: c.CommandTimeout, MaxClients: c.MaxClients,
+-			Excluded: wifiClients.Contains,
+-		}, sink, logger)
+-		return group{wifi, waitFor(wifiClients.Ready(), ethernet)}, nil
+-	default:
++	if c.Provider != "ubus" {
+ 		return nil, fmt.Errorf("unsupported provider %q", c.Provider)
+ 	}
+-}
+-
+-type group []Provider
+-
+-type gatedProvider struct {
+-	ready    <-chan struct{}
+-	provider Provider
+-}
+-
+-func waitFor(ready <-chan struct{}, provider Provider) Provider {
+-	return gatedProvider{ready: ready, provider: provider}
+-}
+-
+-func (p gatedProvider) Run(ctx context.Context) error {
+-	select {
+-	case <-ctx.Done():
+-		return nil
+-	case <-p.ready:
+-		return p.provider.Run(ctx)
+-	}
+-}
+-
+-func (g group) Run(ctx context.Context) error {
+-	ctx, cancel := context.WithCancel(ctx)
+-	defer cancel()
+-	results := make(chan error, len(g))
+-	for _, provider := range g {
+-		go func(p Provider) { results <- p.Run(ctx) }(provider)
+-	}
+-	for range g {
+-		if err := <-results; err != nil {
+-			cancel()
+-			return err
+-		}
+-	}
+-	return nil
++	return ubus.New(ubus.Config{
++		UbusPath: c.UbusPath, HostapdSocket: c.HostapdSocket,
++		ReconcileInterval: c.ReconcileInterval, DiscoveryInterval: c.DiscoveryInterval,
++		CommandTimeout: c.CommandTimeout, MaxCommandOutput: c.MaxCommandOutput,
++		MaxEventBytes: c.MaxEventBytes, MaxClients: c.MaxClients,
++		QueueSize: c.ProviderQueueSize,
++	}, sink, logger), nil
+ }
+diff --git a/internal/providers/provider_test.go b/internal/providers/provider_test.go
+index bbe0cc35d784412a79875f6f1635deb6b92d3ee6..3180800de1a66d7ce0ab83ba323ceadb6da6ee56 100644
+--- a/internal/providers/provider_test.go
++++ b/internal/providers/provider_test.go
+@@ -8,19 +8,21 @@ import (
+ 
+ 	"github.com/theoabw/openwrt-presence-agent/internal/config"
+ 	"github.com/theoabw/openwrt-presence-agent/internal/engine"
++	"github.com/theoabw/openwrt-presence-agent/internal/providers/ubus"
+ )
+ 
+-func TestNewSelectsUbusProvider(t *testing.T) {
++func TestNewSelectsWiFiUbusProvider(t *testing.T) {
+ 	state, err := engine.New(engine.Limits{MaxClients: 10, MaxSubscribers: 1, QueueSize: 1})
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
++	defer state.Stop()
+ 	provider, err := New(config.Default(), state, slog.New(slog.NewTextHandler(io.Discard, nil)))
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	if providers, ok := provider.(group); !ok || len(providers) != 2 {
+-		t.Fatalf("New() returned %T", provider)
++	if _, ok := provider.(*ubus.Provider); !ok {
++		t.Fatalf("New() returned %T, want *ubus.Provider", provider)
+ 	}
+ }
+ 
+@@ -31,6 +33,7 @@ func TestNewRejectsUnknownProvider(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
++	defer state.Stop()
+ 	_, err = New(cfg, state, slog.New(slog.NewTextHandler(io.Discard, nil)))
+ 	if err == nil || !strings.Contains(err.Error(), `unsupported provider "unknown"`) {
+ 		t.Fatalf("New() error = %v", err)
+diff --git a/internal/providers/wifi_associations.go b/internal/providers/wifi_associations.go
+deleted file mode 100644
+index d19d2cf4d59b7ee4c8c0c4ac11c1e38a185c2331..0000000000000000000000000000000000000000
+--- a/internal/providers/wifi_associations.go
++++ /dev/null
+@@ -1,109 +0,0 @@
+-package providers
+-
+-import (
+-	"sync"
+-
+-	"github.com/theoabw/openwrt-presence-agent/internal/observation"
+-)
+-
+-// wifiAssociations mirrors authoritative hostapd connections while forwarding
+-// observations to the state engine. The wired provider uses it to avoid probing
+-// clients that already have a lower-latency Wi-Fi presence source.
+-type wifiAssociations struct {
+-	sink        observation.Sink
+-	mu          sync.RWMutex
+-	connections map[string]map[string]struct{}
+-	ready       chan struct{}
+-	readyOnce   sync.Once
+-}
+-
+-func newWiFiAssociations(sink observation.Sink) *wifiAssociations {
+-	return &wifiAssociations{
+-		sink: sink, connections: make(map[string]map[string]struct{}),
+-		ready: make(chan struct{}),
+-	}
+-}
+-
+-func (w *wifiAssociations) Ready() <-chan struct{} {
+-	return w.ready
+-}
+-
+-func (w *wifiAssociations) markReady() {
+-	w.readyOnce.Do(func() { close(w.ready) })
+-}
+-
+-func (w *wifiAssociations) Contains(clientID string) bool {
+-	w.mu.RLock()
+-	defer w.mu.RUnlock()
+-	return len(w.connections[clientID]) != 0
+-}
+-
+-func (w *wifiAssociations) Apply(value observation.Observation) error {
+-	if err := w.sink.Apply(value); err != nil {
+-		return err
+-	}
+-	w.mu.Lock()
+-	defer w.mu.Unlock()
+-	switch value.Kind {
+-	case observation.WiFiAssociated:
+-		if w.connections[value.ClientID] == nil {
+-			w.connections[value.ClientID] = make(map[string]struct{})
+-		}
+-		w.connections[value.ClientID][value.SourceInstance] = struct{}{}
+-	case observation.WiFiDisassociated:
+-		delete(w.connections[value.ClientID], value.SourceInstance)
+-		if len(w.connections[value.ClientID]) == 0 {
+-			delete(w.connections, value.ClientID)
+-		}
+-	}
+-	return nil
+-}
+-
+-func (w *wifiAssociations) ApplySnapshot(value observation.Snapshot) error {
+-	if err := w.sink.ApplySnapshot(value); err != nil {
+-		return err
+-	}
+-	connections := make(map[string]map[string]struct{})
+-	for source, clients := range value.Stations {
+-		for _, clientID := range clients {
+-			if connections[clientID] == nil {
+-				connections[clientID] = make(map[string]struct{})
+-			}
+-			connections[clientID][source] = struct{}{}
+-		}
+-	}
+-	w.mu.Lock()
+-	w.connections = connections
+-	w.mu.Unlock()
+-	w.markReady()
+-	return nil
+-}
+-
+-func (w *wifiAssociations) ApplySourceSnapshot(value observation.SourceSnapshot) error {
+-	if err := w.sink.ApplySourceSnapshot(value); err != nil {
+-		return err
+-	}
+-	w.mu.Lock()
+-	defer w.mu.Unlock()
+-	for clientID, sources := range w.connections {
+-		delete(sources, value.SourceInstance)
+-		if len(sources) == 0 {
+-			delete(w.connections, clientID)
+-		}
+-	}
+-	for _, clientID := range value.Clients {
+-		if w.connections[clientID] == nil {
+-			w.connections[clientID] = make(map[string]struct{})
+-		}
+-		w.connections[clientID][value.SourceInstance] = struct{}{}
+-	}
+-	return nil
+-}
+-
+-func (w *wifiAssociations) SetProviderStatus(value observation.ProviderStatus) {
+-	w.sink.SetProviderStatus(value)
+-	if value.Status == "unavailable" {
+-		// Do not block Ethernet indefinitely on routers without usable radios.
+-		w.markReady()
+-	}
+-}
+diff --git a/internal/providers/wifi_associations_test.go b/internal/providers/wifi_associations_test.go
+deleted file mode 100644
+index f3bef8c7b5874df1341646c3ee839d6deca0c4b3..0000000000000000000000000000000000000000
+--- a/internal/providers/wifi_associations_test.go
++++ /dev/null
+@@ -1,75 +0,0 @@
+-package providers
+-
+-import (
+-	"testing"
+-	"time"
+-
+-	"github.com/theoabw/openwrt-presence-agent/internal/engine"
+-	"github.com/theoabw/openwrt-presence-agent/internal/observation"
+-)
+-
+-func TestWiFiAssociationsTrackRoamingAndSnapshots(t *testing.T) {
+-	state, err := engine.New(engine.Limits{MaxClients: 10, MaxSubscribers: 1, QueueSize: 4})
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	associations := newWiFiAssociations(state)
+-	select {
+-	case <-associations.Ready():
+-		t.Fatal("association inventory was ready before its first snapshot")
+-	default:
+-	}
+-	clientID := "mac:00:11:22:33:44:55"
+-	at := time.Now().UTC()
+-	if err := associations.ApplySnapshot(observation.Snapshot{
+-		Provider: "ubus-hostapd", ReceivedAt: at,
+-		Stations: map[string][]string{
+-			"hostapd.wlan0": {clientID},
+-			"hostapd.wlan1": {clientID},
+-		},
+-	}); err != nil {
+-		t.Fatal(err)
+-	}
+-	if !associations.Contains(clientID) {
+-		t.Fatal("snapshot client is not excluded from wired probes")
+-	}
+-	select {
+-	case <-associations.Ready():
+-	default:
+-		t.Fatal("association inventory was not ready after its first snapshot")
+-	}
+-	if err := associations.ApplySourceSnapshot(observation.SourceSnapshot{
+-		Provider: "ubus-hostapd", SourceInstance: "hostapd.wlan0",
+-		ReceivedAt: at, Clients: nil,
+-	}); err != nil {
+-		t.Fatal(err)
+-	}
+-	if !associations.Contains(clientID) {
+-		t.Fatal("client roaming on another BSS was removed")
+-	}
+-	if err := associations.ApplySourceSnapshot(observation.SourceSnapshot{
+-		Provider: "ubus-hostapd", SourceInstance: "hostapd.wlan1",
+-		ReceivedAt: at, Clients: nil,
+-	}); err != nil {
+-		t.Fatal(err)
+-	}
+-	if associations.Contains(clientID) {
+-		t.Fatal("client remained excluded after its final Wi-Fi connection disappeared")
+-	}
+-}
+-
+-func TestWiFiAssociationsBecomeReadyWhenProviderIsUnavailable(t *testing.T) {
+-	state, err := engine.New(engine.Limits{MaxClients: 10, MaxSubscribers: 1, QueueSize: 4})
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	associations := newWiFiAssociations(state)
+-	associations.SetProviderStatus(observation.ProviderStatus{
+-		ID: "ubus-hostapd", Status: "unavailable",
+-	})
+-	select {
+-	case <-associations.Ready():
+-	default:
+-		t.Fatal("unavailable Wi-Fi provider left Ethernet gated")
+-	}
+-}
+diff --git a/internal/providers/wired/neighbor_linux.go b/internal/providers/wired/neighbor_linux.go
+deleted file mode 100644
+index 7104d697602fc6557409a85bfad9a614cb9e780d..0000000000000000000000000000000000000000
+--- a/internal/providers/wired/neighbor_linux.go
++++ /dev/null
+@@ -1,107 +0,0 @@
+-//go:build linux
+-
+-package wired
+-
+-import (
+-	"context"
+-	"encoding/binary"
+-	"fmt"
+-	"net"
+-	"syscall"
+-	"time"
+-
+-	"github.com/theoabw/openwrt-presence-agent/internal/identity"
+-)
+-
+-const (
+-	rtmgrpNeigh  = 0x4
+-	ndaLLAddr    = 0x2
+-	nudReachable = 0x2
+-	ndmsgSize    = 12
+-	rtattrSize   = 4
+-)
+-
+-type neighborEvent struct {
+-	clientID string
+-	at       time.Time
+-}
+-
+-func listenNeighborEvents(ctx context.Context, interfaceName string, events chan<- neighborEvent) error {
+-	device, err := net.InterfaceByName(interfaceName)
+-	if err != nil {
+-		return fmt.Errorf("resolve LAN interface: %w", err)
+-	}
+-	fd, err := syscall.Socket(syscall.AF_NETLINK, syscall.SOCK_RAW|syscall.SOCK_CLOEXEC, syscall.NETLINK_ROUTE)
+-	if err != nil {
+-		return fmt.Errorf("open route netlink socket: %w", err)
+-	}
+-	defer syscall.Close(fd)
+-	if err := syscall.Bind(fd, &syscall.SockaddrNetlink{
+-		Family: syscall.AF_NETLINK, Groups: rtmgrpNeigh,
+-	}); err != nil {
+-		return fmt.Errorf("subscribe to neighbor events: %w", err)
+-	}
+-	timeout := syscall.NsecToTimeval(time.Second.Nanoseconds())
+-	if err := syscall.SetsockoptTimeval(fd, syscall.SOL_SOCKET, syscall.SO_RCVTIMEO, &timeout); err != nil {
+-		return fmt.Errorf("set netlink receive timeout: %w", err)
+-	}
+-
+-	buffer := make([]byte, 64*1024)
+-	for ctx.Err() == nil {
+-		count, _, err := syscall.Recvfrom(fd, buffer, 0)
+-		if err != nil {
+-			if err == syscall.EAGAIN || err == syscall.EINTR {
+-				continue
+-			}
+-			return fmt.Errorf("receive neighbor event: %w", err)
+-		}
+-		messages, err := syscall.ParseNetlinkMessage(buffer[:count])
+-		if err != nil {
+-			return fmt.Errorf("parse neighbor event: %w", err)
+-		}
+-		for _, message := range messages {
+-			clientID, ifindex, ok := decodeReachableNeighbor(message)
+-			if !ok || ifindex != device.Index {
+-				continue
+-			}
+-			select {
+-			case events <- neighborEvent{clientID: clientID, at: time.Now().UTC()}:
+-			case <-ctx.Done():
+-				return nil
+-			}
+-		}
+-	}
+-	return nil
+-}
+-
+-func decodeReachableNeighbor(message syscall.NetlinkMessage) (string, int, bool) {
+-	if message.Header.Type != syscall.RTM_NEWNEIGH || len(message.Data) < ndmsgSize {
+-		return "", 0, false
+-	}
+-	family := message.Data[0]
+-	if family != syscall.AF_INET && family != syscall.AF_INET6 {
+-		return "", 0, false
+-	}
+-	ifindex := int(int32(binary.NativeEndian.Uint32(message.Data[4:8])))
+-	state := binary.NativeEndian.Uint16(message.Data[8:10])
+-	if state&nudReachable == 0 {
+-		return "", 0, false
+-	}
+-	for attributes := message.Data[ndmsgSize:]; len(attributes) >= rtattrSize; {
+-		length := int(binary.NativeEndian.Uint16(attributes[:2]))
+-		kind := binary.NativeEndian.Uint16(attributes[2:4])
+-		if length < rtattrSize || length > len(attributes) {
+-			return "", 0, false
+-		}
+-		if kind == ndaLLAddr {
+-			clientID, err := identity.ClientID(net.HardwareAddr(attributes[rtattrSize:length]).String())
+-			return clientID, ifindex, err == nil
+-		}
+-		aligned := (length + 3) &^ 3
+-		if aligned > len(attributes) {
+-			return "", 0, false
+-		}
+-		attributes = attributes[aligned:]
+-	}
+-	return "", 0, false
+-}
+diff --git a/internal/providers/wired/neighbor_linux_test.go b/internal/providers/wired/neighbor_linux_test.go
+deleted file mode 100644
+index 589b2b450d9d442da6b76f4692050abed864e265..0000000000000000000000000000000000000000
+--- a/internal/providers/wired/neighbor_linux_test.go
++++ /dev/null
+@@ -1,46 +0,0 @@
+-//go:build linux
+-
+-package wired
+-
+-import (
+-	"encoding/binary"
+-	"syscall"
+-	"testing"
+-)
+-
+-func TestDecodeReachableNeighbor(t *testing.T) {
+-	data := make([]byte, ndmsgSize+12)
+-	data[0] = syscall.AF_INET
+-	binary.NativeEndian.PutUint32(data[4:8], 7)
+-	binary.NativeEndian.PutUint16(data[8:10], nudReachable)
+-	binary.NativeEndian.PutUint16(data[12:14], 10)
+-	binary.NativeEndian.PutUint16(data[14:16], ndaLLAddr)
+-	copy(data[16:22], []byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55})
+-
+-	clientID, ifindex, ok := decodeReachableNeighbor(syscall.NetlinkMessage{
+-		Header: syscall.NlMsghdr{Type: syscall.RTM_NEWNEIGH},
+-		Data:   data,
+-	})
+-	if !ok || clientID != "mac:00:11:22:33:44:55" || ifindex != 7 {
+-		t.Fatalf("decodeReachableNeighbor() = %q, %d, %v", clientID, ifindex, ok)
+-	}
+-}
+-
+-func TestDecodeNeighborRejectsStaleAndBridgeEntries(t *testing.T) {
+-	for _, family := range []byte{syscall.AF_INET, syscall.AF_BRIDGE} {
+-		data := make([]byte, ndmsgSize+12)
+-		data[0] = family
+-		binary.NativeEndian.PutUint32(data[4:8], 7)
+-		// A zero state is not fresh reachability evidence. AF_BRIDGE entries
+-		// are forwarding state rather than confirmed IP neighbors.
+-		binary.NativeEndian.PutUint16(data[12:14], 10)
+-		binary.NativeEndian.PutUint16(data[14:16], ndaLLAddr)
+-		copy(data[16:22], []byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55})
+-		if _, _, ok := decodeReachableNeighbor(syscall.NetlinkMessage{
+-			Header: syscall.NlMsghdr{Type: syscall.RTM_NEWNEIGH},
+-			Data:   data,
+-		}); ok {
+-			t.Fatalf("accepted family=%d state=0 neighbor", family)
+-		}
+-	}
+-}
+diff --git a/internal/providers/wired/provider.go b/internal/providers/wired/provider.go
+deleted file mode 100644
+index d5a6d020942d523468ac7a97ac6e6d5a6ac44b65..0000000000000000000000000000000000000000
+--- a/internal/providers/wired/provider.go
++++ /dev/null
+@@ -1,277 +0,0 @@
+-// Package wired detects active LAN clients with direct ARP requests.
+-package wired
+-
+-import (
+-	"bufio"
+-	"bytes"
+-	"context"
+-	"fmt"
+-	"log/slog"
+-	"net"
+-	"os"
+-	"os/exec"
+-	"regexp"
+-	"sort"
+-	"strings"
+-	"sync"
+-	"time"
+-
+-	"github.com/theoabw/openwrt-presence-agent/internal/identity"
+-	"github.com/theoabw/openwrt-presence-agent/internal/observation"
+-)
+-
+-const (
+-	providerID          = "wired-arp"
+-	maxProbeConcurrency = 32
+-	maxARPOutput        = 64 * 1024
+-)
+-
+-var macAddressPattern = regexp.MustCompile(`(?i)(?:[0-9a-f]{2}:){5}[0-9a-f]{2}`)
+-
+-type Config struct {
+-	ArpingPath, LeasesFile, Interface string
+-	Interval, CommandTimeout          time.Duration
+-	MaxClients                        int
+-	Excluded                          func(string) bool
+-}
+-
+-type Provider struct {
+-	config Config
+-	sink   observation.Sink
+-	logger *slog.Logger
+-}
+-
+-func New(c Config, sink observation.Sink, logger *slog.Logger) *Provider {
+-	return &Provider{config: c, sink: sink, logger: logger}
+-}
+-
+-type lease struct{ mac, ip string }
+-
+-type boundedOutput struct {
+-	bytes.Buffer
+-	limit    int
+-	exceeded bool
+-}
+-
+-func (b *boundedOutput) Write(value []byte) (int, error) {
+-	size := len(value)
+-	remaining := b.limit - b.Len()
+-	if remaining < len(value) {
+-		b.exceeded = true
+-		if remaining < 0 {
+-			remaining = 0
+-		}
+-		value = value[:remaining]
+-	}
+-	_, _ = b.Buffer.Write(value)
+-	return size, nil
+-}
+-
+-func parseLeases(file *os.File, limit int) ([]lease, error) {
+-	var leases []lease
+-	scanner := bufio.NewScanner(file)
+-	for scanner.Scan() {
+-		fields := strings.Fields(scanner.Text())
+-		if len(fields) < 3 || net.ParseIP(fields[2]) == nil {
+-			continue
+-		}
+-		id, err := identity.ClientID(fields[1])
+-		if err != nil {
+-			continue
+-		}
+-		leases = append(leases, lease{mac: id, ip: fields[2]})
+-		if len(leases) > limit {
+-			return nil, fmt.Errorf("DHCP lease count exceeds client limit")
+-		}
+-	}
+-	return leases, scanner.Err()
+-}
+-
+-func (p *Provider) Run(ctx context.Context) error {
+-	p.status("initializing", "", time.Time{})
+-	neighborEvents := make(chan neighborEvent, p.config.MaxClients)
+-	go p.runNeighborEvents(ctx, neighborEvents)
+-	var (
+-		eventsReliable bool
+-		lastSnapshot   time.Time
+-	)
+-	poll := func() {
+-		at, err := p.snapshot(ctx)
+-		if err != nil {
+-			eventsReliable = false
+-			p.status("unavailable", err.Error(), time.Time{})
+-			p.logger.Warn("wired presence snapshot failed", "error", err)
+-			return
+-		}
+-		lastSnapshot = at
+-		eventsReliable = true
+-		p.status("healthy", "", at)
+-	}
+-	poll()
+-	ticker := time.NewTicker(p.config.Interval)
+-	defer ticker.Stop()
+-	for {
+-		select {
+-		case <-ctx.Done():
+-			p.status("stopped", "", time.Time{})
+-			return nil
+-		case event := <-neighborEvents:
+-			if !acceptNeighborEvent(event, eventsReliable, lastSnapshot) {
+-				continue
+-			}
+-			if p.config.Excluded != nil && p.config.Excluded(event.clientID) {
+-				continue
+-			}
+-			if err := p.publishReachable(event.clientID, event.at); err != nil {
+-				p.logger.Warn("discarding wired neighbor event", "error", err)
+-			}
+-		case <-ticker.C:
+-			poll()
+-		}
+-	}
+-}
+-
+-func acceptNeighborEvent(event neighborEvent, reliable bool, lastSnapshot time.Time) bool {
+-	return reliable && event.at.After(lastSnapshot)
+-}
+-
+-func (p *Provider) snapshot(parent context.Context) (time.Time, error) {
+-	file, err := os.Open(p.config.LeasesFile)
+-	if err != nil {
+-		return time.Time{}, fmt.Errorf("open DHCP leases: %w", err)
+-	}
+-	leases, err := parseLeases(file, p.config.MaxClients)
+-	_ = file.Close()
+-	if err != nil {
+-		return time.Time{}, fmt.Errorf("parse DHCP leases: %w", err)
+-	}
+-	if p.config.Excluded != nil {
+-		filtered := leases[:0]
+-		for _, candidate := range leases {
+-			if !p.config.Excluded(candidate.mac) {
+-				filtered = append(filtered, candidate)
+-			}
+-		}
+-		leases = filtered
+-	}
+-
+-	type result struct {
+-		id        string
+-		reachable bool
+-		at        time.Time
+-	}
+-	results := make(chan result, len(leases))
+-	work := make(chan lease)
+-	var workers sync.WaitGroup
+-	for range min(maxProbeConcurrency, len(leases)) {
+-		workers.Add(1)
+-		go func() {
+-			defer workers.Done()
+-			for candidate := range work {
+-				reachable := p.reachable(parent, candidate)
+-				results <- result{
+-					id: candidate.mac, reachable: reachable, at: time.Now().UTC(),
+-				}
+-			}
+-		}()
+-	}
+-	for _, candidate := range leases {
+-		work <- candidate
+-	}
+-	close(work)
+-	go func() {
+-		workers.Wait()
+-		close(results)
+-	}()
+-
+-	clients := make([]string, 0, len(leases))
+-	for result := range results {
+-		if !result.reachable ||
+-			(p.config.Excluded != nil && p.config.Excluded(result.id)) {
+-			continue
+-		}
+-		clients = append(clients, result.id)
+-		if err := p.publishReachable(result.id, result.at); err != nil {
+-			return time.Time{}, fmt.Errorf("publish reachable client: %w", err)
+-		}
+-	}
+-	sort.Strings(clients)
+-	at := time.Now().UTC()
+-	err = p.sink.ApplySnapshot(observation.Snapshot{
+-		Provider: providerID, ReceivedAt: at,
+-		Stations: map[string][]string{p.config.Interface: clients},
+-	})
+-	return at, err
+-}
+-
+-func (p *Provider) publishReachable(clientID string, at time.Time) error {
+-	return p.sink.Apply(observation.Observation{
+-		Provider: providerID, SourceInstance: p.config.Interface,
+-		ReceivedAt: at, ClientID: clientID,
+-		Kind: observation.WiredReachable, Confidence: observation.Authoritative,
+-	})
+-}
+-
+-func (p *Provider) runNeighborEvents(ctx context.Context, events chan<- neighborEvent) {
+-	for ctx.Err() == nil {
+-		err := listenNeighborEvents(ctx, p.config.Interface, events)
+-		if ctx.Err() != nil {
+-			return
+-		}
+-		p.logger.Warn("wired neighbor event listener stopped; retrying", "error", err)
+-		timer := time.NewTimer(5 * time.Second)
+-		select {
+-		case <-ctx.Done():
+-			timer.Stop()
+-			return
+-		case <-timer.C:
+-		}
+-	}
+-}
+-
+-func (p *Provider) reachable(parent context.Context, candidate lease) bool {
+-	ctx, cancel := context.WithTimeout(parent, p.config.CommandTimeout)
+-	defer cancel()
+-	cmd := exec.CommandContext(
+-		ctx,
+-		p.config.ArpingPath,
+-		"-c", "1",
+-		"-w", "1",
+-		"-I", p.config.Interface,
+-		candidate.ip,
+-	)
+-	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C", "LC_ALL=C"}
+-	output := &boundedOutput{limit: maxARPOutput}
+-	cmd.Stdout = output
+-	cmd.Stderr = output
+-	if err := cmd.Run(); err != nil || output.exceeded {
+-		return false
+-	}
+-	return arpReplyMatches(output.String(), candidate.mac)
+-}
+-
+-func arpReplyMatches(output, clientID string) bool {
+-	for _, line := range strings.Split(output, "\n") {
+-		lower := strings.ToLower(line)
+-		if !strings.Contains(lower, "reply from") &&
+-			!strings.Contains(lower, "bytes from") {
+-			continue
+-		}
+-		address := macAddressPattern.FindString(line)
+-		id, err := identity.ClientID(address)
+-		if err == nil && id == clientID {
+-			return true
+-		}
+-	}
+-	return false
+-}
+-
+-func (p *Provider) status(status, lastError string, snapshot time.Time) {
+-	p.sink.SetProviderStatus(observation.ProviderStatus{
+-		ID: providerID, Kind: "ethernet", Status: status,
+-		SnapshotSupported: true, Sources: []string{p.config.Interface},
+-		LastSnapshotAt: snapshot, LastError: lastError,
+-		SnapshotSource: "active-arp:dhcp-leases",
+-		EventSource:    "netlink:reachable,active-arp:reply",
+-	})
+-}
+diff --git a/internal/providers/wired/provider_test.go b/internal/providers/wired/provider_test.go
+deleted file mode 100644
+index fe6b116bb44b451a12f89066a3ff0d22125cef39..0000000000000000000000000000000000000000
+--- a/internal/providers/wired/provider_test.go
++++ /dev/null
+@@ -1,272 +0,0 @@
+-package wired
+-
+-import (
+-	"context"
+-	"io"
+-	"log/slog"
+-	"os"
+-	"path/filepath"
+-	"strings"
+-	"testing"
+-	"time"
+-
+-	"github.com/theoabw/openwrt-presence-agent/internal/engine"
+-	"github.com/theoabw/openwrt-presence-agent/pkg/protocol"
+-)
+-
+-func TestParseLeases(t *testing.T) {
+-	path := filepath.Join(t.TempDir(), "leases")
+-	data := strings.Join([]string{
+-		"1 AA:BB:CC:DD:EE:FF 192.168.1.10 host *",
+-		"malformed",
+-		"1 invalid 192.168.1.11 host *",
+-		"1 00:11:22:33:44:55 not-an-ip host *",
+-	}, "\n")
+-	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+-		t.Fatal(err)
+-	}
+-	file, err := os.Open(path)
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	defer file.Close()
+-	got, err := parseLeases(file, 10)
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	if len(got) != 1 || got[0].mac != "mac:aa:bb:cc:dd:ee:ff" || got[0].ip != "192.168.1.10" {
+-		t.Fatalf("parseLeases() = %#v", got)
+-	}
+-}
+-
+-func TestNeighborEventMustBeNewerThanReliableSnapshot(t *testing.T) {
+-	snapshot := time.Now().UTC()
+-	event := neighborEvent{at: snapshot.Add(time.Millisecond)}
+-	if acceptNeighborEvent(event, false, snapshot) {
+-		t.Fatal("event was accepted while snapshots were unavailable")
+-	}
+-	event.at = snapshot
+-	if acceptNeighborEvent(event, true, snapshot) {
+-		t.Fatal("event concurrent with the completed snapshot was accepted")
+-	}
+-	event.at = snapshot.Add(time.Millisecond)
+-	if !acceptNeighborEvent(event, true, snapshot) {
+-		t.Fatal("fresh event after a reliable snapshot was rejected")
+-	}
+-}
+-
+-func TestARPReplyRequiresFirstSenderMAC(t *testing.T) {
+-	output := "Unicast reply from 192.168.1.10 [00:00:00:00:00:02] for [00:00:00:00:00:01]\n"
+-	if arpReplyMatches(output, "mac:00:00:00:00:00:01") {
+-		t.Fatal("destination MAC was accepted as the reply sender")
+-	}
+-	if !arpReplyMatches(output, "mac:00:00:00:00:00:02") {
+-		t.Fatal("reply sender MAC was rejected")
+-	}
+-}
+-
+-func TestARPOutputIsBounded(t *testing.T) {
+-	output := &boundedOutput{limit: 4}
+-	if _, err := output.Write([]byte("123456")); err != nil {
+-		t.Fatal(err)
+-	}
+-	if !output.exceeded || output.String() != "1234" {
+-		t.Fatalf("bounded output = %q, exceeded=%v", output.String(), output.exceeded)
+-	}
+-}
+-
+-func TestSnapshotRequiresFreshARPReply(t *testing.T) {
+-	dir := t.TempDir()
+-	leases := filepath.Join(dir, "leases")
+-	probe := filepath.Join(dir, "arping")
+-	if err := os.WriteFile(leases, []byte(
+-		"1 00:00:00:00:00:01 192.168.1.10 awake *\n"+
+-			"1 00:00:00:00:00:02 192.168.1.11 asleep *\n",
+-	), 0o600); err != nil {
+-		t.Fatal(err)
+-	}
+-	if err := os.WriteFile(probe, []byte(
+-		"#!/bin/sh\n"+
+-			"if [ \"$7\" = \"192.168.1.10\" ]; then\n"+
+-			"  echo 'Unicast reply from 192.168.1.10 [00:00:00:00:00:01]'\n"+
+-			"  exit 0\n"+
+-			"fi\n"+
+-			"exit 1\n",
+-	), 0o700); err != nil {
+-		t.Fatal(err)
+-	}
+-	state, err := engine.New(engine.Limits{MaxClients: 10, MaxSubscribers: 1, QueueSize: 4})
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	provider := New(Config{
+-		ArpingPath: probe, LeasesFile: leases, Interface: "br-lan",
+-		Interval: time.Second, CommandTimeout: time.Second, MaxClients: 10,
+-	}, state, slog.New(slog.NewTextHandler(io.Discard, nil)))
+-	if _, err := provider.snapshot(context.Background()); err != nil {
+-		t.Fatal(err)
+-	}
+-	awake, ok := state.Client("mac:00:00:00:00:00:01")
+-	if !ok || awake.State != protocol.StatePresent {
+-		t.Fatalf("ARP-responsive client = %#v, found=%v", awake, ok)
+-	}
+-	if _, ok := state.Client("mac:00:00:00:00:00:02"); ok {
+-		t.Fatal("non-responsive lease was treated as an online client")
+-	}
+-
+-	// The same retained lease must become absent once it stops replying.
+-	if err := os.WriteFile(probe, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+-		t.Fatal(err)
+-	}
+-	if _, err := provider.snapshot(context.Background()); err != nil {
+-		t.Fatal(err)
+-	}
+-	awake, ok = state.Client("mac:00:00:00:00:00:01")
+-	if !ok || awake.State != protocol.StateAbsent {
+-		t.Fatalf("stopped client = %#v, found=%v", awake, ok)
+-	}
+-}
+-
+-func TestSnapshotRejectsReplyFromDifferentLeaseMAC(t *testing.T) {
+-	dir := t.TempDir()
+-	leases := filepath.Join(dir, "leases")
+-	probe := filepath.Join(dir, "arping")
+-	if err := os.WriteFile(
+-		leases,
+-		[]byte("1 00:00:00:00:00:01 192.168.1.10 stale *\n"),
+-		0o600,
+-	); err != nil {
+-		t.Fatal(err)
+-	}
+-	if err := os.WriteFile(probe, []byte(
+-		"#!/bin/sh\n"+
+-			"echo '42 bytes from 00:00:00:00:00:02 (192.168.1.10): index=0 time=1 ms'\n"+
+-			"exit 0\n",
+-	), 0o700); err != nil {
+-		t.Fatal(err)
+-	}
+-	state, err := engine.New(engine.Limits{
+-		MaxClients: 10, MaxSubscribers: 1, QueueSize: 4,
+-	})
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	provider := New(Config{
+-		ArpingPath: probe, LeasesFile: leases, Interface: "br-lan",
+-		Interval: time.Second, CommandTimeout: time.Second, MaxClients: 10,
+-	}, state, slog.New(slog.NewTextHandler(io.Discard, nil)))
+-
+-	if _, err := provider.snapshot(context.Background()); err != nil {
+-		t.Fatal(err)
+-	}
+-	if _, ok := state.Client("mac:00:00:00:00:00:01"); ok {
+-		t.Fatal("stale lease MAC was treated as reachable from another client's reply")
+-	}
+-}
+-
+-func TestReachableClientIsPublishedBeforeSlowSweepCompletes(t *testing.T) {
+-	dir := t.TempDir()
+-	leases := filepath.Join(dir, "leases")
+-	probe := filepath.Join(dir, "arping")
+-	if err := os.WriteFile(leases, []byte(
+-		"1 00:00:00:00:00:01 192.168.1.10 awake *\n"+
+-			"1 00:00:00:00:00:02 192.168.1.11 asleep *\n",
+-	), 0o600); err != nil {
+-		t.Fatal(err)
+-	}
+-	if err := os.WriteFile(probe, []byte(
+-		"#!/bin/sh\n"+
+-			"if [ \"$7\" = \"192.168.1.10\" ]; then\n"+
+-			"  echo 'Unicast reply from 192.168.1.10 [00:00:00:00:00:01]'\n"+
+-			"  exit 0\n"+
+-			"fi\n"+
+-			"sleep 1\nexit 1\n",
+-	), 0o700); err != nil {
+-		t.Fatal(err)
+-	}
+-	state, err := engine.New(engine.Limits{MaxClients: 10, MaxSubscribers: 1, QueueSize: 4})
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	provider := New(Config{
+-		ArpingPath: probe, LeasesFile: leases, Interface: "br-lan",
+-		Interval: time.Second, CommandTimeout: 2 * time.Second, MaxClients: 10,
+-	}, state, slog.New(slog.NewTextHandler(io.Discard, nil)))
+-	done := make(chan error, 1)
+-	go func() {
+-		_, err := provider.snapshot(context.Background())
+-		done <- err
+-	}()
+-
+-	deadline := time.Now().Add(250 * time.Millisecond)
+-	for {
+-		client, ok := state.Client("mac:00:00:00:00:00:01")
+-		if ok && client.State == protocol.StatePresent {
+-			break
+-		}
+-		if time.Now().After(deadline) {
+-			t.Fatal("reachable client waited for the complete sweep")
+-		}
+-		time.Sleep(5 * time.Millisecond)
+-	}
+-	select {
+-	case err := <-done:
+-		t.Fatalf("slow sweep unexpectedly completed early: %v", err)
+-	default:
+-	}
+-	if err := <-done; err != nil {
+-		t.Fatal(err)
+-	}
+-}
+-
+-func TestSnapshotDoesNotProbeExcludedWiFiClient(t *testing.T) {
+-	dir := t.TempDir()
+-	leases := filepath.Join(dir, "leases")
+-	probe := filepath.Join(dir, "arping")
+-	if err := os.WriteFile(leases, []byte(
+-		"1 00:00:00:00:00:01 192.168.1.10 wifi *\n",
+-	), 0o600); err != nil {
+-		t.Fatal(err)
+-	}
+-	if err := os.WriteFile(probe, []byte(
+-		"#!/bin/sh\n"+
+-			"echo 'Unicast reply from 192.168.1.10 [00:00:00:00:00:01]'\n",
+-	), 0o700); err != nil {
+-		t.Fatal(err)
+-	}
+-	state, err := engine.New(engine.Limits{MaxClients: 10, MaxSubscribers: 1, QueueSize: 4})
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	provider := New(Config{
+-		ArpingPath: probe, LeasesFile: leases, Interface: "br-lan",
+-		Interval: time.Second, CommandTimeout: time.Second, MaxClients: 10,
+-		Excluded: func(id string) bool {
+-			return id == "mac:00:00:00:00:00:01"
+-		},
+-	}, state, slog.New(slog.NewTextHandler(io.Discard, nil)))
+-	if _, err := provider.snapshot(context.Background()); err != nil {
+-		t.Fatal(err)
+-	}
+-	if _, ok := state.Client("mac:00:00:00:00:00:01"); ok {
+-		t.Fatal("excluded Wi-Fi client was published by wired provider")
+-	}
+-}
+-
+-func TestParseLeasesBound(t *testing.T) {
+-	path := filepath.Join(t.TempDir(), "leases")
+-	if err := os.WriteFile(path, []byte(
+-		"1 00:00:00:00:00:01 192.168.1.1 a *\n"+
+-			"1 00:00:00:00:00:02 192.168.1.2 b *\n",
+-	), 0o600); err != nil {
+-		t.Fatal(err)
+-	}
+-	file, err := os.Open(path)
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	defer file.Close()
+-	if _, err := parseLeases(file, 1); err == nil {
+-		t.Fatal("parseLeases accepted excess clients")
+-	}
+-}
+diff --git a/packaging/openwrt/Makefile b/packaging/openwrt/Makefile
+index 586e65947d7fd29f8b6d3d48e838505480dd91c6..0ddc1681ed5696c29bc6e358723c11512829ad38 100644
+--- a/packaging/openwrt/Makefile
++++ b/packaging/openwrt/Makefile
+@@ -27,15 +27,14 @@ include $(TOPDIR)/feeds/packages/lang/golang/golang-package.mk
+ define Package/openwrt-presence-agent
+   SECTION:=net
+   CATEGORY:=Network
+-  TITLE:=Event-driven OpenWrt client observation service
++  TITLE:=Event-driven OpenWrt Wi-Fi client observation service
+   URL:=https://github.com/theoabw/openwrt-presence-agent
+-  DEPENDS:=$(GO_ARCH_DEPENDS) +ubus +iputils-arping
++  DEPENDS:=$(GO_ARCH_DEPENDS) +ubus
+ endef
+ 
+ define Package/openwrt-presence-agent/description
+- Publishes authenticated, normalized Wi-Fi and Ethernet client snapshots and
+- low-latency connection events for trusted local consumers. DHCP leases supply
+- candidate wired addresses; only fresh ARP replies confirm wired presence.
++ Publishes authenticated, normalized Wi-Fi client snapshots and low-latency
++ association events for trusted local consumers.
+ endef
+ 
+ define Package/openwrt-presence-agent/conffiles
+diff --git a/packaging/openwrt/files/openwrt-presence-agent.config b/packaging/openwrt/files/openwrt-presence-agent.config
+index 5b566abd5d24f4395dce24e5a23c558ff5d4588f..acbb206a9f6b3d90b90d193d19adfbd01224dbcd 100644
+--- a/packaging/openwrt/files/openwrt-presence-agent.config
++++ b/packaging/openwrt/files/openwrt-presence-agent.config
+@@ -8,12 +8,8 @@ config observer 'main'
+ 	option agent_id_file '/etc/openwrt-presence-agent/agent-id'
+ 	option ubus_path '/bin/ubus'
+ 	option hostapd_socket '/var/run/hostapd/global'
+-	option arping_path '/usr/bin/arping'
+-	option dhcp_leases_file '/tmp/dhcp.leases'
+-	option lan_interface 'br-lan'
+ 	option provider 'ubus'
+ 	option reconcile_interval '30s'
+-	option wired_reconcile_interval '2s'
+ 	option discovery_interval '10s'
+ 	option command_timeout '5s'
+ 	option max_command_output '1048576'
+diff --git a/packaging/openwrt/files/openwrt-presence-agent.init b/packaging/openwrt/files/openwrt-presence-agent.init
+index 48b7172e3affee28fee7adba6c35e7066842e3ef..688c8aa2b6c31336f098916a7112486c799b52cd 100755
+--- a/packaging/openwrt/files/openwrt-presence-agent.init
++++ b/packaging/openwrt/files/openwrt-presence-agent.init
+@@ -53,12 +53,8 @@ start_instance() {
+ 	append_option "$section" agent_id_file --agent-id-file
+ 	append_option "$section" ubus_path --ubus-path
+ 	append_option "$section" hostapd_socket --hostapd-socket
+-	append_option "$section" arping_path --arping-path
+-	append_option "$section" dhcp_leases_file --dhcp-leases-file
+-	append_option "$section" lan_interface --lan-interface
+ 	append_option "$section" provider --provider
+ 	append_option "$section" reconcile_interval --reconcile-interval
+-	append_option "$section" wired_reconcile_interval --wired-reconcile-interval
+ 	append_option "$section" discovery_interval --discovery-interval
+ 	append_option "$section" command_timeout --command-timeout
+ 	append_option "$section" max_command_output --max-command-output
