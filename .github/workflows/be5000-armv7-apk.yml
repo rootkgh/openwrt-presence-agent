@@ -1,4 +1,4 @@
-name: BE5000 ARMv7 OpenWrt APK build
+name: BE5000 ARMv7 OpenWrt APK build (arm_cortex-a7)
 # Re-run build after fixing the apk-tools download step.
 
 on:
@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   package:
-    name: BE5000 ARMv7 (apk arch armel)
+    name: BE5000 ARMv7 (apk arch arm_cortex-a7)
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -127,7 +127,7 @@ jobs:
           "$RUNNER_TEMP/apk" --version
           "$RUNNER_TEMP/apk" --version | grep -Fq 'apk-tools 3.'
           
-      - name: Package as OpenWrt APKv3 for armel
+      - name: Package as OpenWrt APKv3 for arm_cortex-a7
         shell: bash
         run: |
           set -euo pipefail
@@ -191,7 +191,7 @@ jobs:
       - name: Upload BE5000 APK and ARM binary
         uses: actions/upload-artifact@v7
         with:
-          name: openwrt-presence-agent-be5000-armv7-armel-experimental
+          name: openwrt-presence-agent-be5000-armv7-arm_cortex-a7
           path: |
             dist/openwrt-presence-agent-0.0.0-r1.apk
             dist/openwrt-presence-agent
