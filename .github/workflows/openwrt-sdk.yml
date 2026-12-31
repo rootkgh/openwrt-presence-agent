@@ -42,7 +42,7 @@ jobs:
           SDK_TAG: ${{ matrix.arch }}-${{ matrix.openwrt }}
         run: |
           docker pull "$SDK_IMAGE"
-          printf 'FROM %s\\nENV UPSTREAM_URL=https://downloads.openwrt.org\\n' "$SDK_IMAGE" > Dockerfile.sdk
+          printf 'FROM %s\nENV UPSTREAM_URL=https://downloads.openwrt.org\n' "$SDK_IMAGE" > Dockerfile.sdk
           docker build -f Dockerfile.sdk -t "rootkgh/openwrt-sdk:$SDK_TAG" .
 
       - name: Build with official OpenWrt SDK
