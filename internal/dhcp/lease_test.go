@@ -12,9 +12,13 @@ func TestParseLeases(t *testing.T) {
 		"1799999999 00:11:22:33:44:66 192.168.1.11 expired *\n" +
 		"bad 00:11:22:33:44:77 192.168.1.12 invalid *\n")
 	got, err := ParseLeases(data, now, 10)
-	if err != nil { t.Fatal(err) }
-	if len(got) != 2 { t.Fatalf("got %d leases, want 2", len(got)) }
-	if got["mac:d0:04:b0:15:59:8d"] != (Metadata{Hostname:"phone", IPAddress:"192.168.1.139"}) {
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %d leases, want 2", len(got))
+	}
+	if got["mac:d0:04:b0:15:59:8d"] != (Metadata{Hostname: "phone", IPAddress: "192.168.1.139"}) {
 		t.Fatalf("unexpected phone metadata: %#v", got["mac:d0:04:b0:15:59:8d"])
 	}
 	if got["mac:00:11:22:33:44:55"].Hostname != "" {
