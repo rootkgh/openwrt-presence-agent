@@ -276,7 +276,9 @@ func (e *Engine) Associate(provider, source, clientID string, at time.Time, reas
 			return fmt.Errorf("client limit reached")
 		}
 		c = &client{ID: clientID, Connections: make(map[string]protocol.Connection), FirstSeenAt: at}
-		if metadata, ok := e.clientMetadata[clientID]; ok { c.Hostname, c.IPAddress = metadata.Hostname, metadata.IPAddress }
+		if metadata, ok := e.clientMetadata[clientID]; ok {
+			c.Hostname, c.IPAddress = metadata.Hostname, metadata.IPAddress
+		}
 		e.clients[clientID] = c
 	}
 	wasPresent := c.State == protocol.StatePresent
@@ -377,7 +379,9 @@ func (e *Engine) Reconcile(provider string, stations map[string][]string, at tim
 		c, ok := e.clients[id]
 		if !ok {
 			c = &client{ID: id, Connections: make(map[string]protocol.Connection), FirstSeenAt: at}
-			if metadata, ok := e.clientMetadata[id]; ok { c.Hostname, c.IPAddress = metadata.Hostname, metadata.IPAddress }
+			if metadata, ok := e.clientMetadata[id]; ok {
+				c.Hostname, c.IPAddress = metadata.Hostname, metadata.IPAddress
+			}
 			e.clients[id] = c
 		}
 		for source := range sources {
