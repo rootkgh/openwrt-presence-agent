@@ -39,7 +39,6 @@ func (e *Engine) ApplySnapshot(value observation.Snapshot) error {
 	return e.Reconcile(value.Provider, value.Stations, value.ReceivedAt)
 }
 
-
 // UpdateClientMetadata refreshes DHCP-derived names and addresses without
 // affecting presence. Empty fields never erase previously known metadata.
 func (e *Engine) UpdateClientMetadata(values map[string]protocol.ClientMetadata) {
