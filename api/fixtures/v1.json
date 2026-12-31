@@ -34,7 +34,8 @@
           }
         ],
         "first_seen_at": "2026-07-23T12:00:00Z",
-        "last_seen_at": "2026-07-23T12:00:00Z"
+        "last_seen_at": "2026-07-23T12:00:00Z",
+        "hostname": "living-room-phone"
       },
       {
         "id": "mac:02:00:00:00:00:02",
@@ -62,7 +63,10 @@
       "stream_epoch": "ffeeddccbbaa99887766554433221100",
       "sequence": 4,
       "timestamp": "2026-07-23T12:00:00Z",
-      "data": {"protocol_version": "v1", "replay": false}
+      "data": {
+        "protocol_version": "v1",
+        "replay": false
+      }
     },
     {
       "type": "state.snapshot",
@@ -90,7 +94,8 @@
               }
             ],
             "first_seen_at": "2026-07-23T12:00:00Z",
-            "last_seen_at": "2026-07-23T12:00:00Z"
+            "last_seen_at": "2026-07-23T12:00:00Z",
+            "hostname": "living-room-phone"
           },
           {
             "id": "mac:02:00:00:00:00:02",
@@ -125,7 +130,8 @@
         "present": false,
         "connections": [],
         "first_seen_at": "2026-07-23T12:00:00Z",
-        "last_seen_at": "2026-07-23T12:00:01Z"
+        "last_seen_at": "2026-07-23T12:00:01Z",
+        "hostname": "living-room-phone"
       }
     }
   ]
