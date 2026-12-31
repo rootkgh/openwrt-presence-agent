@@ -271,7 +271,6 @@ func TestParseLeasesBound(t *testing.T) {
 	}
 }
 
-
 func TestSnapshotPublishesDHCPNamesForWiFiClientsToo(t *testing.T) {
 	dir := t.TempDir()
 	leases := filepath.Join(dir, "leases")
