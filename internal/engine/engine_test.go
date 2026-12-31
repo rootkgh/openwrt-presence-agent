@@ -579,3 +579,24 @@ func BenchmarkReconcileSource(b *testing.B) {
 		}
 	}
 }
+
+
+func TestDHCPMetadataDoesNotChangePresenceOrEraseKnownValues(t *testing.T) {
+	e, err := New(Limits{MaxClients: 10, MaxSubscribers: 1, QueueSize: 4})
+	if err != nil { t.Fatal(err) }
+	defer e.Stop()
+	id := "mac:d0:04:b0:15:59:8d"
+	e.UpdateClientMetadata(map[string]protocol.ClientMetadata{
+		id: {Hostname: "phone", IPAddress: "192.168.1.139"},
+	})
+	at := time.Now().UTC()
+	if err := e.Associate("ubus-hostapd", "hostapd.phy0", id, at, "test"); err != nil { t.Fatal(err) }
+	e.UpdateClientMetadata(map[string]protocol.ClientMetadata{
+		id: {Hostname: "", IPAddress: ""},
+	})
+	client, ok := e.Client(id)
+	if !ok { t.Fatal("client missing") }
+	if client.State != protocol.StatePresent || client.Hostname != "phone" || client.IPAddress != "192.168.1.139" {
+		t.Fatalf("unexpected client after empty DHCP refresh: %#v", client)
+	}
+}
