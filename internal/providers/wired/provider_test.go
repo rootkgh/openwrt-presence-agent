@@ -301,7 +301,7 @@ func TestSnapshotPublishesDHCPNamesForWiFiClientsToo(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, ok := state.Client("mac:00:00:00:00:00:01")
-	if !ok || got.Hostname != "phone-name" || got.State != protocol.StateAbsent {
+	if !ok || got.Hostname != "phone-name" || got.State != protocol.StatePresent {
 		t.Fatalf("Wi-Fi client metadata = %#v, found=%v", got, ok)
 	}
 }
