@@ -23,7 +23,7 @@ type Connection struct {
 }
 
 type ClientMetadata struct {
-	Hostname string
+	Hostname  string
 	IPAddress string
 }
 
