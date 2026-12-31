@@ -277,23 +277,29 @@ func TestSnapshotPublishesDHCPNamesForWiFiClientsToo(t *testing.T) {
 	leases := filepath.Join(dir, "leases")
 	probe := filepath.Join(dir, "arping")
 	if err := os.WriteFile(leases, []byte(
-		"1 00:00:00:00:00:01 192.168.1.10 phone-name *\\n"+
-			"1 00:00:00:00:00:02 192.168.1.11 * *\\n",
+		"1 00:00:00:00:00:01 192.168.1.10 phone-name *\n"+
+			"1 00:00:00:00:00:02 192.168.1.11 * *\n",
 	), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(probe, []byte("#!/bin/sh\\nexit 1\\n"), 0o700); err != nil {
+	if err := os.WriteFile(probe, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	state, err := engine.New(engine.Limits{MaxClients: 10, MaxSubscribers: 1, QueueSize: 4})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	at := time.Now().UTC()
-	if err := state.Associate("ubus", "hostapd.wlan0", "mac:00:00:00:00:00:01", at, "test"); err != nil { t.Fatal(err) }
+	if err := state.Associate("ubus", "hostapd.wlan0", "mac:00:00:00:00:00:01", at, "test"); err != nil {
+		t.Fatal(err)
+	}
 	provider := New(Config{
 		ArpingPath: probe, LeasesFile: leases, Interface: "br-lan",
 		Interval: time.Second, CommandTimeout: time.Second, MaxClients: 10,
 	}, state, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if _, err := provider.snapshot(context.Background()); err != nil { t.Fatal(err) }
+	if _, err := provider.snapshot(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	got, ok := state.Client("mac:00:00:00:00:00:01")
 	if !ok || got.Hostname != "phone-name" || got.State != protocol.StateAbsent {
 		t.Fatalf("Wi-Fi client metadata = %#v, found=%v", got, ok)
