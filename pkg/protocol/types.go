@@ -24,6 +24,7 @@ type Connection struct {
 
 type Client struct {
 	ID          string        `json:"id"`
+	Hostname    string        `json:"hostname,omitempty"`
 	State       PresenceState `json:"state"`
 	Present     *bool         `json:"present"`
 	Connections []Connection  `json:"connections"`

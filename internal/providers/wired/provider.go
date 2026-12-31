@@ -45,7 +45,7 @@ func New(c Config, sink observation.Sink, logger *slog.Logger) *Provider {
 	return &Provider{config: c, sink: sink, logger: logger}
 }
 
-type lease struct{ mac, ip string }
+type lease struct{ mac, ip, hostname string }
 
 type boundedOutput struct {
 	bytes.Buffer
@@ -79,7 +79,11 @@ func parseLeases(file *os.File, limit int) ([]lease, error) {
 		if err != nil {
 			continue
 		}
-		leases = append(leases, lease{mac: id, ip: fields[2]})
+		hostname := ""
+		if len(fields) >= 4 && fields[3] != "*" && len(fields[3]) <= 253 {
+			hostname = fields[3]
+		}
+		leases = append(leases, lease{mac: id, ip: fields[2], hostname: hostname})
 		if len(leases) > limit {
 			return nil, fmt.Errorf("DHCP lease count exceeds client limit")
 		}
@@ -145,6 +149,12 @@ func (p *Provider) snapshot(parent context.Context) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, fmt.Errorf("parse DHCP leases: %w", err)
 	}
+	names := make(map[string]string, len(leases))
+	for _, candidate := range leases {
+		if candidate.hostname != "" {
+			names[candidate.mac] = candidate.hostname
+		}
+	}
 	if p.config.Excluded != nil {
 		filtered := leases[:0]
 		for _, candidate := range leases {
@@ -198,8 +208,10 @@ func (p *Provider) snapshot(parent context.Context) (time.Time, error) {
 	sort.Strings(clients)
 	at := time.Now().UTC()
 	err = p.sink.ApplySnapshot(observation.Snapshot{
-		Provider: providerID, ReceivedAt: at,
-		Stations: map[string][]string{p.config.Interface: clients},
+		Provider:    providerID,
+		ReceivedAt:  at,
+		Stations:    map[string][]string{p.config.Interface: clients},
+		ClientNames: names,
 	})
 	return at, err
 }

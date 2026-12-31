@@ -71,3 +71,14 @@ change, or sequence gap. Filtering and mutation operations are not exposed.
 
 Endpoint and response definitions are in `api/openapi.yaml`; reusable snapshot,
 client, connection, and event payloads are in `api/protocol.schema.json`.
+
+
+## DHCP hostnames
+
+When dnsmasq has a hostname for a DHCP lease, the agent includes it as the
+optional `hostname` field on that client's snapshot and client events. The
+hostname is display metadata only: the MAC-derived client ID remains the
+stable identity. Missing or wildcard DHCP hostnames are omitted. The wired
+provider refreshes this metadata from the complete lease file, including
+clients currently observed over Wi-Fi; an updated lease name is published as a
+`client.updated` event with reason `dhcp_hostname_changed`.

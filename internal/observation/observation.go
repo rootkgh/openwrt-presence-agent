@@ -28,9 +28,10 @@ type Observation struct {
 }
 
 type Snapshot struct {
-	Provider   string
-	ReceivedAt time.Time
-	Stations   map[string][]string
+	Provider    string
+	ReceivedAt  time.Time
+	Stations    map[string][]string
+	ClientNames map[string]string
 }
 
 // SourceSnapshot authoritatively replaces one provider source instance.
