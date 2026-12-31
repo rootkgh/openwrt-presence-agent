@@ -590,6 +590,12 @@ func TestDHCPMetadataDoesNotChangePresenceOrEraseKnownValues(t *testing.T) {
 	e.UpdateClientMetadata(map[string]protocol.ClientMetadata{
 		id: {Hostname: "phone", IPAddress: "192.168.1.139"},
 	})
+	metadataOnly, ok := e.Client(id)
+	if !ok || metadataOnly.State != protocol.StateUnknown ||
+		metadataOnly.Hostname != "phone" ||
+		metadataOnly.IPAddress != "192.168.1.139" {
+		t.Fatalf("unexpected DHCP-only client: %#v", metadataOnly)
+	}
 	at := time.Now().UTC()
 	if err := e.Associate("ubus-hostapd", "hostapd.phy0", id, at, "test"); err != nil {
 		t.Fatal(err)
