@@ -64,6 +64,8 @@ func TestUCIDefaultsMatchBinaryDefaults(t *testing.T) {
 		"stream_queue_size":    strconv.Itoa(c.StreamQueueSize),
 		"log_level":            c.LogLevel,
 		"reconnect_grace":      c.ReconnectGrace.String(),
+		"dhcp_leases_file": c.DHCPLeasesFile,
+		"dhcp_refresh_interval": c.DHCPRefreshInterval.String(),
 	}
 	for name, want := range expected {
 		if got := values[name]; got != want {
