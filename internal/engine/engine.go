@@ -56,7 +56,7 @@ func (e *Engine) UpdateClientMetadata(values map[string]protocol.ClientMetadata)
 			current.IPAddress = incoming.IPAddress
 		}
 		e.clientMetadata[id] = current
-		client, ok := e.clients[id]
+		existing, ok := e.clients[id]
 		if !ok {
 			// DHCP metadata may describe a client connected to another AP.
 			// Retain it as unknown rather than inventing a presence observation.
@@ -64,18 +64,18 @@ func (e *Engine) UpdateClientMetadata(values map[string]protocol.ClientMetadata)
 				continue
 			}
 			now := time.Now().UTC()
-			client = &client{
+			existing = &client{
 				ID: id, State: protocol.StateUnknown,
 				Connections: make(map[string]protocol.Connection),
 				FirstSeenAt: now, LastSeenAt: now,
 			}
-			e.clients[id] = client
+			e.clients[id] = existing
 		}
-		if client.Hostname == current.Hostname && client.IPAddress == current.IPAddress {
+		if existing.Hostname == current.Hostname && existing.IPAddress == current.IPAddress {
 			continue
 		}
-		client.Hostname, client.IPAddress = current.Hostname, current.IPAddress
-		e.emitLocked("client.updated", "dhcp_metadata_changed", e.publicClientLocked(client))
+		existing.Hostname, existing.IPAddress = current.Hostname, current.IPAddress
+		e.emitLocked("client.updated", "dhcp_metadata_changed", e.publicClientLocked(existing))
 	}
 }
 
