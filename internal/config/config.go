@@ -33,7 +33,7 @@ type Config struct {
 	StreamQueueSize    int
 	LogLevel           string
 	ReconnectGrace     time.Duration
-	DHCPLeasesFile     string
+	DHCPLeasesFile      string
 	DHCPRefreshInterval time.Duration
 }
 
