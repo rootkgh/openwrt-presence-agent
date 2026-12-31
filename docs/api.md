@@ -70,3 +70,8 @@ change, or sequence gap. Filtering and mutation operations are not exposed.
 
 Endpoint and response definitions are in `api/openapi.yaml`; reusable snapshot,
 client, connection, and event payloads are in `api/protocol.schema.json`.
+
+
+## DHCP metadata
+
+The agent reads the dnsmasq lease file independently of Wi-Fi presence observation. The default refresh interval is 30 seconds. Each client includes `hostname` and `ip_address` strings; unavailable values are empty strings. A missing lease file is normal on a secondary AP and does not affect Wi-Fi presence. Empty metadata never overwrites a previously known non-empty value.
