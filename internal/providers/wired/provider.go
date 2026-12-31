@@ -208,8 +208,9 @@ func (p *Provider) snapshot(parent context.Context) (time.Time, error) {
 	sort.Strings(clients)
 	at := time.Now().UTC()
 	err = p.sink.ApplySnapshot(observation.Snapshot{
-		Provider: providerID, ReceivedAt: at,
-		Stations: map[string][]string{p.config.Interface: clients},
+		Provider:    providerID,
+		ReceivedAt:  at,
+		Stations:    map[string][]string{p.config.Interface: clients},
 		ClientNames: names,
 	})
 	return at, err
