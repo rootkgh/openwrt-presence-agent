@@ -18,6 +18,8 @@ import (
 	"github.com/theoabw/openwrt-presence-agent/internal/api"
 	"github.com/theoabw/openwrt-presence-agent/internal/auth"
 	"github.com/theoabw/openwrt-presence-agent/internal/config"
+	"github.com/theoabw/openwrt-presence-agent/internal/dhcp"
+	"github.com/theoabw/openwrt-presence-agent/pkg/protocol"
 	"github.com/theoabw/openwrt-presence-agent/internal/engine"
 	"github.com/theoabw/openwrt-presence-agent/internal/identity"
 	"github.com/theoabw/openwrt-presence-agent/internal/mdns"
@@ -72,6 +74,7 @@ func run(args []string) int {
 	}
 	providerResult := make(chan error, 1)
 	go func() { providerResult <- provider.Run(ctx) }()
+	go runDHCPMetadata(ctx, cfg, state, logger)
 
 	server := api.New(cfg, state, auth.NewBearer(token), agentID, version, logger)
 	result := make(chan error, 1)
@@ -178,4 +181,39 @@ func newLogger(level string) *slog.Logger {
 		selected = slog.LevelInfo
 	}
 	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: selected}))
+}
+
+func runDHCPMetadata(ctx context.Context, cfg config.Config, state *engine.Engine, logger *slog.Logger) {
+	refresh := func() {
+		data, err := os.ReadFile(cfg.DHCPLeasesFile)
+		if err != nil {
+			// APs without a DHCP server (for example the secondary AP) legitimately
+			// have no lease file. Keep the last successful cache and continue.
+			if !errors.Is(err, fs.ErrNotExist) {
+				logger.Warn("cannot read DHCP lease metadata", "error", err)
+			}
+			return
+		}
+		leases, err := dhcp.ParseLeases(data, time.Now(), cfg.MaxClients)
+		if err != nil {
+			logger.Warn("cannot parse DHCP lease metadata", "error", err)
+			return
+		}
+		metadata := make(map[string]protocol.ClientMetadata, len(leases))
+		for id, lease := range leases {
+			metadata[id] = protocol.ClientMetadata{Hostname: lease.Hostname, IPAddress: lease.IPAddress}
+		}
+		state.UpdateClientMetadata(metadata)
+	}
+	refresh()
+	ticker := time.NewTicker(cfg.DHCPRefreshInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			refresh()
+		}
+	}
 }
