@@ -580,7 +580,6 @@ func BenchmarkReconcileSource(b *testing.B) {
 	}
 }
 
-
 func TestDHCPMetadataDoesNotChangePresenceOrEraseKnownValues(t *testing.T) {
 	e, err := New(Limits{MaxClients: 10, MaxSubscribers: 1, QueueSize: 4})
 	if err != nil {
