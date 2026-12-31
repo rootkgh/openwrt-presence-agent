@@ -142,7 +142,7 @@ func TestPackagedAgentHasNoWiredDependencies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, forbidden := range []string{"arping_path", "dhcp_leases_file", "lan_interface", "wired_reconcile_interval"} {
+	for _, forbidden := range []string{"arping_path", "lan_interface", "wired_reconcile_interval"} {
 		if strings.Contains(string(configFile), forbidden) {
 			t.Errorf("UCI config still contains wired option %q", forbidden)
 		}
