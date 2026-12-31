@@ -46,9 +46,7 @@
         "present",
         "connections",
         "first_seen_at",
-        "last_seen_at",
-        "hostname",
-        "ip_address"
+        "last_seen_at"
       ],
       "properties": {
         "id": {
@@ -86,11 +84,13 @@
         },
         "hostname": {
           "type": "string",
-          "maxLength": 253
+          "maxLength": 253,
+          "description": "Optional DHCP hostname; new agents use an empty string when unavailable."
         },
         "ip_address": {
           "type": "string",
-          "maxLength": 45
+          "maxLength": 45,
+          "description": "Optional DHCP IP address; new agents use an empty string when unavailable."
         }
       }
     },
