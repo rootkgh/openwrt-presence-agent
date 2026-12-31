@@ -39,6 +39,26 @@ func (e *Engine) ApplySnapshot(value observation.Snapshot) error {
 	return e.Reconcile(value.Provider, value.Stations, value.ReceivedAt)
 }
 
+
+// UpdateClientMetadata refreshes DHCP-derived names and addresses without
+// affecting presence. Empty fields never erase previously known metadata.
+func (e *Engine) UpdateClientMetadata(values map[string]protocol.ClientMetadata) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for id, incoming := range values {
+		if incoming.Hostname == "" && incoming.IPAddress == "" { continue }
+		current := e.clientMetadata[id]
+		if incoming.Hostname != "" { current.Hostname = incoming.Hostname }
+		if incoming.IPAddress != "" { current.IPAddress = incoming.IPAddress }
+		e.clientMetadata[id] = current
+		if client, ok := e.clients[id]; ok {
+			if client.Hostname == current.Hostname && client.IPAddress == current.IPAddress { continue }
+			client.Hostname, client.IPAddress = current.Hostname, current.IPAddress
+			e.emitLocked("client.updated", "dhcp_metadata_changed", e.publicClientLocked(client))
+		}
+	}
+}
+
 func (e *Engine) ApplySourceSnapshot(value observation.SourceSnapshot) error {
 	return e.ReconcileSource(
 		value.Provider,
@@ -66,6 +86,7 @@ type Engine struct {
 	epoch           string
 	sequence        uint64
 	clients         map[string]*client
+	clientMetadata  map[string]protocol.ClientMetadata
 	providers       map[string]protocol.Provider
 	subscribers     map[uint64]chan protocol.Event
 	nextSub         uint64
@@ -87,6 +108,8 @@ type pendingDeparture struct {
 
 type client struct {
 	ID          string
+	Hostname    string
+	IPAddress   string
 	State       protocol.PresenceState
 	Connections map[string]protocol.Connection
 	FirstSeenAt time.Time
@@ -104,6 +127,7 @@ func New(l Limits) (*Engine, error) {
 	e := &Engine{
 		epoch:          hex.EncodeToString(raw[:]),
 		clients:        make(map[string]*client),
+		clientMetadata: make(map[string]protocol.ClientMetadata),
 		providers:      make(map[string]protocol.Provider),
 		subscribers:    make(map[uint64]chan protocol.Event),
 		limits:         l,
@@ -244,6 +268,7 @@ func (e *Engine) Associate(provider, source, clientID string, at time.Time, reas
 			return fmt.Errorf("client limit reached")
 		}
 		c = &client{ID: clientID, Connections: make(map[string]protocol.Connection), FirstSeenAt: at}
+		if metadata, ok := e.clientMetadata[clientID]; ok { c.Hostname, c.IPAddress = metadata.Hostname, metadata.IPAddress }
 		e.clients[clientID] = c
 	}
 	wasPresent := c.State == protocol.StatePresent
@@ -344,6 +369,7 @@ func (e *Engine) Reconcile(provider string, stations map[string][]string, at tim
 		c, ok := e.clients[id]
 		if !ok {
 			c = &client{ID: id, Connections: make(map[string]protocol.Connection), FirstSeenAt: at}
+			if metadata, ok := e.clientMetadata[id]; ok { c.Hostname, c.IPAddress = metadata.Hostname, metadata.IPAddress }
 			e.clients[id] = c
 		}
 		for source := range sources {
@@ -639,6 +665,7 @@ func (e *Engine) snapshotLocked() protocol.Snapshot {
 func (e *Engine) publicClientLocked(c *client) protocol.Client {
 	out := protocol.Client{
 		ID: c.ID, State: c.State, FirstSeenAt: c.FirstSeenAt, LastSeenAt: c.LastSeenAt,
+		Hostname: c.Hostname, IPAddress: c.IPAddress,
 		Connections: make([]protocol.Connection, 0, len(c.Connections)),
 	}
 	present := c.State == protocol.StatePresent
