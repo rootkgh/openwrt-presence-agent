@@ -35,7 +35,7 @@ func TestParseLeasesNormalizesAndFiltersMetadata(t *testing.T) {
 		t.Fatalf("unnamed lease = %#v", unnamed)
 	}
 	permanent := got["mac:00:11:22:33:44:77"]
-	if permanent.IPAddress != "192.168.1.13" || permanent.ExpiresAt.IsZero() {
+	if permanent.IPAddress != "192.168.1.13" || !permanent.ExpiresAt.IsZero() {
 		t.Fatalf("permanent lease = %#v", permanent)
 	}
 }
