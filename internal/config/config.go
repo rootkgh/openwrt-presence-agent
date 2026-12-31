@@ -12,27 +12,27 @@ import (
 )
 
 type Config struct {
-	ListenAddress      string
-	Port               int
-	TokenFile          string
-	AgentIDFile        string
-	UbusPath           string
-	HostapdSocket      string
-	MDNS               bool
-	MDNSInterface      string
-	Provider           string
-	ReconcileInterval  time.Duration
-	DiscoveryInterval  time.Duration
-	CommandTimeout     time.Duration
-	MaxCommandOutput   int64
-	MaxEventBytes      int
-	MaxClients         int
-	MaxHTTPConnections int
-	ProviderQueueSize  int
-	MaxStreamClients   int
-	StreamQueueSize    int
-	LogLevel           string
-	ReconnectGrace     time.Duration
+	ListenAddress       string
+	Port                int
+	TokenFile           string
+	AgentIDFile         string
+	UbusPath            string
+	HostapdSocket       string
+	MDNS                bool
+	MDNSInterface       string
+	Provider            string
+	ReconcileInterval   time.Duration
+	DiscoveryInterval   time.Duration
+	CommandTimeout      time.Duration
+	MaxCommandOutput    int64
+	MaxEventBytes       int
+	MaxClients          int
+	MaxHTTPConnections  int
+	ProviderQueueSize   int
+	MaxStreamClients    int
+	StreamQueueSize     int
+	LogLevel            string
+	ReconnectGrace      time.Duration
 	DHCPLeasesFile      string
 	DHCPRefreshInterval time.Duration
 }
