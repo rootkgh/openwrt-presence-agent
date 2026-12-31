@@ -463,7 +463,8 @@ func (e *Engine) ReconcileSource(
 		c, ok := e.clients[id]
 		if !ok {
 			c = &client{
-				ID: id, Connections: make(map[string]protocol.Connection), FirstSeenAt: at,
+				ID: id, Hostname: e.clientNames[id],
+				Connections: make(map[string]protocol.Connection), FirstSeenAt: at,
 			}
 			e.clients[id] = c
 		}
