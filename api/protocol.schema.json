@@ -32,7 +32,9 @@
           "items": { "$ref": "#/$defs/connection" }
         },
         "first_seen_at": { "type": "string", "format": "date-time" },
-        "last_seen_at": { "type": "string", "format": "date-time" }
+        "last_seen_at": { "type": "string", "format": "date-time" },
+        "hostname": { "type": "string", "maxLength": 253 },
+        "ip_address": { "type": "string", "maxLength": 45 }
       }
     },
     "snapshot": {
