@@ -602,7 +602,9 @@ func TestDHCPMetadataDoesNotChangePresenceOrEraseKnownValues(t *testing.T) {
 	if !ok {
 		t.Fatal("client missing")
 	}
-	if client.State != protocol.StatePresent || client.Hostname != "phone" || client.IPAddress != "192.168.1.139" {
+	if client.State != protocol.StatePresent ||
+		client.Hostname != "phone" ||
+		client.IPAddress != "192.168.1.139" {
 		t.Fatalf("unexpected client after empty DHCP refresh: %#v", client)
 	}
 }
