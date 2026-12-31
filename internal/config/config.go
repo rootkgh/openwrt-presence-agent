@@ -33,6 +33,8 @@ type Config struct {
 	StreamQueueSize    int
 	LogLevel           string
 	ReconnectGrace     time.Duration
+	DHCPLeasesFile     string
+	DHCPRefreshInterval time.Duration
 }
 
 func Default() Config {
@@ -49,7 +51,7 @@ func Default() Config {
 		MaxEventBytes: 64 * 1024, MaxClients: 512,
 		MaxHTTPConnections: 16, ProviderQueueSize: 256,
 		MaxStreamClients: 4, StreamQueueSize: 64, LogLevel: "info",
-		ReconnectGrace: 0,
+		ReconnectGrace: 0, DHCPLeasesFile: "/tmp/dhcp.leases", DHCPRefreshInterval: 30 * time.Second,
 	}
 }
 
@@ -77,6 +79,8 @@ func Parse(args []string) (Config, error) {
 	fs.IntVar(&c.StreamQueueSize, "stream-queue-size", c.StreamQueueSize, "events buffered per consumer")
 	fs.StringVar(&c.LogLevel, "log-level", c.LogLevel, "error, warn, info, or debug")
 	fs.DurationVar(&c.ReconnectGrace, "reconnect-grace", c.ReconnectGrace, "keep a client present for this long after its last connection is lost, waiting for a quick reconnection (0 disables)")
+	fs.StringVar(&c.DHCPLeasesFile, "dhcp-leases-file", c.DHCPLeasesFile, "dnsmasq DHCP lease file used for client metadata")
+	fs.DurationVar(&c.DHCPRefreshInterval, "dhcp-refresh-interval", c.DHCPRefreshInterval, "DHCP metadata refresh interval")
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
 	}
@@ -136,6 +140,9 @@ func (c Config) Validate() error {
 	case "error", "warn", "info", "debug":
 	default:
 		return fmt.Errorf("invalid log-level %q", c.LogLevel)
+	}
+	if c.DHCPLeasesFile == "" || c.DHCPLeasesFile[0] != '/' || c.DHCPRefreshInterval < time.Second || c.DHCPRefreshInterval > time.Hour {
+		return fmt.Errorf("invalid DHCP metadata configuration")
 	}
 	if c.ReconnectGrace < 0 || c.ReconnectGrace > 10*time.Minute {
 		return fmt.Errorf("reconnect-grace must be between 0 and 10m")
