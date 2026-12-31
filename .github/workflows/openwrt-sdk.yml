@@ -43,7 +43,7 @@ jobs:
           wget -q "$base/sha256sums" -O /tmp/sha256sums
           wget -q "$base/sha256sums.asc" -O /tmp/sha256sums.asc
           gpg --with-fingerprint --verify /tmp/sha256sums.asc /tmp/sha256sums
-          file_name="$(grep -E 'openwrt-sdk-airoha-an7581_.*_Linux-x86_64\.tar\.zst' /tmp/sha256sums | awk '{print $2}' | sed 's/^\*//' | head -n1)"
+          file_name="$(grep -E 'openwrt-sdk-airoha-an7581_.*\.Linux-x86_64\.tar\.zst' /tmp/sha256sums | awk '{print $2}' | sed 's/^\*//' | head -n1)"
           test -n "$file_name"
           wget -q "$base/$file_name" -O /tmp/openwrt-sdk.tar.zst
           printf '%s  %s\n' "$(grep "$file_name" /tmp/sha256sums | awk '{print $1}')" /tmp/openwrt-sdk.tar.zst | sha256sum -c -
