@@ -19,11 +19,11 @@ import (
 	"github.com/theoabw/openwrt-presence-agent/internal/auth"
 	"github.com/theoabw/openwrt-presence-agent/internal/config"
 	"github.com/theoabw/openwrt-presence-agent/internal/dhcp"
-	"github.com/theoabw/openwrt-presence-agent/pkg/protocol"
 	"github.com/theoabw/openwrt-presence-agent/internal/engine"
 	"github.com/theoabw/openwrt-presence-agent/internal/identity"
 	"github.com/theoabw/openwrt-presence-agent/internal/mdns"
 	"github.com/theoabw/openwrt-presence-agent/internal/providers"
+	"github.com/theoabw/openwrt-presence-agent/pkg/protocol"
 )
 
 var version = "development"
