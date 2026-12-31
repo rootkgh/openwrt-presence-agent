@@ -41,31 +41,30 @@ func (e *Engine) ApplySnapshot(value observation.Snapshot) error {
 
 // UpdateClientMetadata refreshes DHCP-derived names and addresses without
 // affecting presence. Empty fields never erase previously known metadata.
+// UpdateClientMetadata replaces the latest DHCP lease snapshot without
+// affecting presence. Metadata-only clients remain unknown, never present.
 func (e *Engine) UpdateClientMetadata(values map[string]protocol.ClientMetadata) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for id, incoming := range values {
-		if incoming.Hostname == "" && incoming.IPAddress == "" {
+
+	next := make(map[string]protocol.ClientMetadata, len(values))
+	for id, metadata := range values {
+		if metadata.Hostname == "" && metadata.IPAddress == "" {
 			continue
 		}
-		current := e.clientMetadata[id]
-		if incoming.Hostname != "" {
-			current.Hostname = incoming.Hostname
-		}
-		if incoming.IPAddress != "" {
-			current.IPAddress = incoming.IPAddress
-		}
-		e.clientMetadata[id] = current
+		next[id] = metadata
+	}
+	e.clientMetadata = next
+
+	for id, current := range next {
 		existing, ok := e.clients[id]
 		if !ok {
-			// DHCP metadata may describe a client connected to another AP.
-			// Retain it as unknown rather than inventing a presence observation.
 			if len(e.clients) >= e.limits.MaxClients {
 				continue
 			}
 			now := time.Now().UTC()
 			existing = &client{
-				ID: id, State: protocol.StateUnknown,
+				ID: id, State: protocol.StateUnknown, MetadataOnly: true,
 				Connections: make(map[string]protocol.Connection),
 				FirstSeenAt: now, LastSeenAt: now,
 			}
@@ -75,6 +74,22 @@ func (e *Engine) UpdateClientMetadata(values map[string]protocol.ClientMetadata)
 			continue
 		}
 		existing.Hostname, existing.IPAddress = current.Hostname, current.IPAddress
+		e.emitLocked("client.updated", "dhcp_metadata_changed", e.publicClientLocked(existing))
+	}
+
+	for id, existing := range e.clients {
+		if _, ok := next[id]; ok {
+			continue
+		}
+		if existing.Hostname == "" && existing.IPAddress == "" {
+			continue
+		}
+		existing.Hostname, existing.IPAddress = "", ""
+		if existing.MetadataOnly {
+			delete(e.clients, id)
+			e.emitLocked("client.removed", "dhcp_lease_expired", e.publicClientLocked(existing))
+			continue
+		}
 		e.emitLocked("client.updated", "dhcp_metadata_changed", e.publicClientLocked(existing))
 	}
 }
@@ -130,6 +145,7 @@ type client struct {
 	ID          string
 	Hostname    string
 	IPAddress   string
+	MetadataOnly bool
 	State       protocol.PresenceState
 	Connections map[string]protocol.Connection
 	FirstSeenAt time.Time
@@ -293,6 +309,7 @@ func (e *Engine) Associate(provider, source, clientID string, at time.Time, reas
 		}
 		e.clients[clientID] = c
 	}
+	c.MetadataOnly = false
 	wasPresent := c.State == protocol.StatePresent
 	id := connectionID(provider, source)
 	conn, existed := c.Connections[id]
@@ -483,6 +500,7 @@ func (e *Engine) ReconcileSource(
 			}
 			e.clients[id] = c
 		}
+		c.MetadataOnly = false
 		if conn, ok := c.Connections[connection]; ok {
 			wasStale := conn.Stale
 			conn.LastSeenAt = at
