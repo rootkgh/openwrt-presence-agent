@@ -46,13 +46,21 @@ func (e *Engine) UpdateClientMetadata(values map[string]protocol.ClientMetadata)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for id, incoming := range values {
-		if incoming.Hostname == "" && incoming.IPAddress == "" { continue }
+		if incoming.Hostname == "" && incoming.IPAddress == "" {
+			continue
+		}
 		current := e.clientMetadata[id]
-		if incoming.Hostname != "" { current.Hostname = incoming.Hostname }
-		if incoming.IPAddress != "" { current.IPAddress = incoming.IPAddress }
+		if incoming.Hostname != "" {
+			current.Hostname = incoming.Hostname
+		}
+		if incoming.IPAddress != "" {
+			current.IPAddress = incoming.IPAddress
+		}
 		e.clientMetadata[id] = current
 		if client, ok := e.clients[id]; ok {
-			if client.Hostname == current.Hostname && client.IPAddress == current.IPAddress { continue }
+			if client.Hostname == current.Hostname && client.IPAddress == current.IPAddress {
+				continue
+			}
 			client.Hostname, client.IPAddress = current.Hostname, current.IPAddress
 			e.emitLocked("client.updated", "dhcp_metadata_changed", e.publicClientLocked(client))
 		}
