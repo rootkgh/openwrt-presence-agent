@@ -1,4 +1,4 @@
-name: OpenWrt SDK
+name: OpenWrt Package
 
 on:
   pull_request:
@@ -10,7 +10,7 @@ on:
       - "go.mod"
       - "go.sum"
       - "packaging/openwrt/**"
-      - "scripts/prepare-openwrt-feed.sh"
+      - "scripts/build-ipk.sh"
   workflow_dispatch:
 
 permissions:
@@ -18,45 +18,33 @@ permissions:
 
 jobs:
   package:
-    name: ${{ matrix.openwrt }} / ${{ matrix.arch }}
+    name: ${{ matrix.package_arch }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          - openwrt: "25.12.5"
-            arch: x86_64
-          - openwrt: "24.10.7"
-            arch: x86_64
-          - openwrt: "25.12.5"
-            arch: aarch64_cortex-a53
+          - package_arch: x86_64
+            goarch: amd64
+          - package_arch: aarch64_cortex-a53
+            goarch: arm64
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Prepare immutable package feed
-        run: scripts/prepare-openwrt-feed.sh .openwrt-feed 0.0.0 "$GITHUB_SHA"
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
 
-      - name: Build with official OpenWrt SDK
-        uses: openwrt/gh-action-sdk@f5813d30eeef3534b58ac7e79c5d8842b6035434
-        env:
-          ARCH: ${{ matrix.arch }}-${{ matrix.openwrt }}
-          FEED_DIR: ${{ github.workspace }}/.openwrt-feed
-          FEEDNAME: presence
-          PACKAGES: openwrt-presence-agent
-          V: s
-
-      - name: Verify package was produced
-        run: |
-          package="$(find bin -type f \( -name 'openwrt-presence-agent_*.ipk' -o -name 'openwrt-presence-agent-*.apk' \) -print -quit)"
-          test -n "$package"
-          printf 'package=%s\n' "$package" >> "$GITHUB_ENV"
+      - name: Build reproducible OpenWrt IPK
+        run: scripts/build-ipk.sh 0.0.0-ci "${{ matrix.package_arch }}" "${{ matrix.goarch }}" dist
 
       - name: Upload package
         uses: actions/upload-artifact@v7
         with:
-          name: openwrt-presence-agent-${{ matrix.openwrt }}-${{ matrix.arch }}
-          path: ${{ env.package }}
+          name: openwrt-presence-agent-${{ matrix.package_arch }}
+          path: dist/*.ipk
           if-no-files-found: error
