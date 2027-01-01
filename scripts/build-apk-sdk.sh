@@ -28,5 +28,6 @@ test -n "$(find /artifacts -maxdepth 1 -type f -name 'openwrt-presence-agent*.ap
 # to extract the packaged payload for host-side ELF/ABI validation.
 package="$(find /artifacts -maxdepth 1 -type f -name 'openwrt-presence-agent*.apk' -print -quit)"
 rm -rf /artifacts/extracted
+mkdir -p /artifacts/extracted
 /builder/staging_dir/host/bin/apk extract --allow-untrusted --no-chown --destination /artifacts/extracted "$package"
 test -s /artifacts/extracted/usr/bin/openwrt-presence-agent
