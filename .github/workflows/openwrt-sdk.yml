@@ -28,6 +28,8 @@ jobs:
             arch: x86_64
           - openwrt: "24.10.7"
             arch: x86_64
+          - openwrt: "25.12.5"
+            arch: aarch64_cortex-a53
     steps:
       - uses: actions/checkout@v7
         with:
