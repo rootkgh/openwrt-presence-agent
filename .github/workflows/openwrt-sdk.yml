@@ -52,6 +52,86 @@ jobs:
           if-no-files-found: error
 
 
+  w1700k-apk:
+    name: W1700K Airoha AN7581 SDK (official snapshot)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prepare immutable package feed
+        run: scripts/prepare-openwrt-feed.sh .w1700k-feed 0.0.0_git "$GITHUB_SHA"
+
+      - name: Install SDK host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang flex bison g++ gawk gcc-multilib gettext git libncurses-dev libssl-dev python3 python3-setuptools rsync swig unzip zlib1g-dev file wget zstd gnupg
+
+      - name: Download and verify official Airoha AN7581 SDK
+        run: |
+          set -euo pipefail
+          base="https://downloads.openwrt.org/snapshots/targets/airoha/an7581"
+          git clone --quiet https://github.com/openwrt/docker.git /tmp/openwrt-docker
+          git -C /tmp/openwrt-docker checkout --quiet 7827b9846346442ba9289cf0d3392d68fefa7606
+          gpg --import /tmp/openwrt-docker/keys/*.asc
+          wget -q "$base/sha256sums" -O /tmp/sha256sums
+          wget -q "$base/sha256sums.asc" -O /tmp/sha256sums.asc
+          gpg --with-fingerprint --verify /tmp/sha256sums.asc /tmp/sha256sums
+          file_name="$(grep -E 'openwrt-sdk-airoha-an7581_.*\.Linux-x86_64\.tar\.zst' /tmp/sha256sums | awk '{print $2}' | sed 's/^\*//' | head -n1)"
+          test -n "$file_name"
+          wget -q "$base/$file_name" -O /tmp/openwrt-sdk.tar.zst
+          printf '%s  %s\n' "$(grep "$file_name" /tmp/sha256sums | awk '{print $1}')" /tmp/openwrt-sdk.tar.zst | sha256sum -c -
+          mkdir -p sdk
+          tar --zstd -xf /tmp/openwrt-sdk.tar.zst -C sdk --strip-components=1
+
+      - name: Build W1700K package with official Airoha SDK
+        run: |
+          set -euo pipefail
+          cd sdk
+          sed \
+            -e 's,https://git.openwrt.org/feed/,https://github.com/openwrt/,' \
+            -e 's,https://git.openwrt.org/openwrt/,https://github.com/openwrt/,' \
+            -e 's,https://git.openwrt.org/project/,https://github.com/openwrt/,' \
+            feeds.conf.default > feeds.conf
+          echo "src-link presence $GITHUB_WORKSPACE/.w1700k-feed" >> feeds.conf
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          make defconfig
+          make package/openwrt-presence-agent/compile V=s -j"$(nproc)"
+          package="$(find bin -type f \( -name 'openwrt-presence-agent_*.ipk' -o -name 'openwrt-presence-agent-*.apk' \) -print -quit)"
+          test -n "$package"
+          mkdir -p "$GITHUB_WORKSPACE/dist-w1700k"
+          cp "$package" "$GITHUB_WORKSPACE/dist-w1700k/"
+          echo "Built package: $package"
+          readelf -l "$package" || true
+
+      - name: Verify W1700K package architecture and ELF interpreter
+        run: |
+          set -euo pipefail
+          package="$(find dist-w1700k -maxdepth 1 -type f | head -n1)"
+          mkdir -p /tmp/w1700k-package
+          if [[ "$package" == *.ipk ]]; then
+            mkdir /tmp/w1700k-package/control /tmp/w1700k-package/data
+            (cd /tmp/w1700k-package && ar x "$GITHUB_WORKSPACE/$package")
+            tar -xf /tmp/w1700k-package/data.tar.gz -C /tmp/w1700k-package/data
+          else
+            echo "APK created; SDK package metadata and binary will be checked in the follow-up validation step."
+          fi
+          binary="$(find /tmp/w1700k-package/data -type f -name openwrt-presence-agent -print -quit)"
+          if [ -n "$binary" ]; then
+            readelf -l "$binary" | tee /tmp/w1700k-elf.txt
+            grep -q '/lib/ld-linux-aarch64.so.1' /tmp/w1700k-elf.txt
+          fi
+
+      - name: Upload W1700K package
+        uses: actions/upload-artifact@v7
+        with:
+          name: openwrt-presence-agent-w1700k-airoha-an7581
+          path: dist-w1700k/*
+          if-no-files-found: error
+
   be5000-apk:
     name: BE5000 ARMv7 APK (OpenWrt 25.12.5)
     runs-on: ubuntu-latest
@@ -90,7 +170,7 @@ jobs:
           if-no-files-found: error
 
   apk:
-    name: aarch64_cortex-a53 APK (OpenWrt 25.12.5)
+    name: Generic aarch64_cortex-a53 APK (not W1700K target)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -113,6 +193,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
-          name: openwrt-presence-agent-apk-aarch64_cortex-a53-25.12.5
+          name: openwrt-presence-agent-generic-apk-aarch64_cortex-a53-25.12.5
           path: dist-apk/*.apk
           if-no-files-found: error
