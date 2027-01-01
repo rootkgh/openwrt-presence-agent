@@ -181,9 +181,8 @@ jobs:
             fi
             echo "$label is AArch64 and has no PT_INTERP or DT_NEEDED entries."
           }
-          package_binary="$(mktemp)"
-          tar -xOf "$package" data.tar.gz | tar -xzOf - ./usr/bin/openwrt-presence-agent > "$package_binary"
-          test -s "$package_binary"
+          package_binary="dist-w1700k/extracted/usr/bin/openwrt-presence-agent"
+          test -s "$package_binary" || { echo "APKv3 payload extraction did not produce the agent binary"; exit 1; }
           validate_static_aarch64 "$package_binary" "packaged executable"
           echo "Built and validated package: $package"
 
