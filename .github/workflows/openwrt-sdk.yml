@@ -51,14 +51,16 @@ jobs:
         id: feed_prepare
         run: scripts/prepare-openwrt-feed.sh .w1700k-feed 0.0.0_git "$GITHUB_SHA"
 
-      - name: Restore official Airoha AN7581 SDK archive cache
+      - name: Restore latest official Airoha AN7581 SDK partial-download cache
         id: sdk_cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             ${{ runner.temp }}/openwrt-sdk-airoha-an7581_gcc-15.3.0_musl.Linux-x86_64.tar.zst
             ${{ runner.temp }}/openwrt-sdk-airoha-an7581-parts/
-          key: openwrt-airoha-an7581-sdk-416e8d67dff51d2bf06494817add3b86cbf3b76550c0068a7670ec6cdba4ad5f-parts-v2
+          key: openwrt-airoha-an7581-sdk-416e8d67dff51d2bf06494817add3b86cbf3b76550c0068a7670ec6cdba4ad5f-parts-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            openwrt-airoha-an7581-sdk-416e8d67dff51d2bf06494817add3b86cbf3b76550c0068a7670ec6cdba4ad5f-parts-
 
       - name: Download official SDK archive before build
         id: sdk_download
@@ -103,6 +105,15 @@ jobs:
           actual_size="$(stat -c '%s' "$SDK_ARCHIVE")"
           echo "SDK archive assembled: $actual_size bytes"
           test "$actual_size" -eq "$expected_size"
+
+      - name: Save SDK archive and completed chunks for the next retry
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ runner.temp }}/openwrt-sdk-airoha-an7581_gcc-15.3.0_musl.Linux-x86_64.tar.zst
+            ${{ runner.temp }}/openwrt-sdk-airoha-an7581-parts/
+          key: openwrt-airoha-an7581-sdk-416e8d67dff51d2bf06494817add3b86cbf3b76550c0068a7670ec6cdba4ad5f-parts-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Verify SDK archive SHA256
         id: sdk_verify
