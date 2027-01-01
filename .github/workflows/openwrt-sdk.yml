@@ -11,6 +11,8 @@ on:
       - "go.sum"
       - "packaging/openwrt/**"
       - "scripts/build-ipk.sh"
+      - "scripts/build-apk-sdk.sh"
+      - "scripts/prepare-openwrt-feed.sh"
   workflow_dispatch:
 
 permissions:
@@ -45,6 +47,42 @@ jobs:
       - name: Upload package
         uses: actions/upload-artifact@v7
         with:
-          name: openwrt-presence-agent-${{ matrix.package_arch }}
+          name: openwrt-presence-agent-ipk-${{ matrix.package_arch }}
           path: dist/*.ipk
+          if-no-files-found: error
+
+  apk:
+    name: aarch64_cortex-a53 APK (OpenWrt 25.12.5)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prepare immutable package feed
+        run: scripts/prepare-openwrt-feed.sh .openwrt-feed 0.0.0-ci "$GITHUB_SHA"
+
+      - name: Prepare output directory
+        run: |
+          mkdir -p dist-apk
+          sudo chown -R 1000:1000 .openwrt-feed dist-apk
+
+      - name: Build APK with official OpenWrt 25.12.5 SDK
+        run: |
+          docker run --rm \\
+            --env FILE_HOST=https://mirror-03.infra.openwrt.org \\
+            --env UPSTREAM_URL= \\
+            -v "$PWD/.openwrt-feed:/feed" \\
+            -v "$PWD/dist-apk:/artifacts" \\
+            -v "$PWD/scripts/build-apk-sdk.sh:/build-apk-sdk.sh:ro" \\
+            ghcr.io/openwrt/sdk:aarch64_cortex-a53-25.12.5 \\
+            bash /build-apk-sdk.sh
+          sudo chown -R "$(id -u):$(id -g)" dist-apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: openwrt-presence-agent-apk-aarch64_cortex-a53-25.12.5
+          path: dist-apk/*.apk
           if-no-files-found: error
