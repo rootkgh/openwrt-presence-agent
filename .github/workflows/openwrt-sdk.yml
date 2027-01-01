@@ -37,6 +37,9 @@ jobs:
     # Avoid building the same W1700K package on both push and pull_request.
     # Push is the canonical package build; PRs still build BE5000 for validation.
     if: github.event_name != 'pull_request'
+    concurrency:
+      group: w1700k-apk-${{ github.ref_name }}
+      cancel-in-progress: true
     name: W1700K Airoha AN7581 SDK (official snapshot)
     runs-on: ubuntu-latest
     steps:
