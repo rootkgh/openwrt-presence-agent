@@ -18,7 +18,7 @@ package_dir="$output_dir/openwrt-presence-agent"
 archive_name="openwrt-presence-agent-${version}.tar.gz"
 
 case "$version" in
-'' | *[!0-9A-Za-z.+~-]*)
+'' | *[!0-9A-Za-z._+~-]*)
 	echo "invalid package version: $version" >&2
 	exit 2
 	;;
