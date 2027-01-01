@@ -51,6 +51,44 @@ jobs:
           path: dist/*.ipk
           if-no-files-found: error
 
+
+  be5000-apk:
+    name: BE5000 ARMv7 APK (OpenWrt 25.12.5)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prepare immutable package feed
+        run: scripts/prepare-openwrt-feed.sh .be5000-feed 0.0.0-ci "$GITHUB_SHA"
+
+      - name: Prepare output directory
+        run: |
+          mkdir -p dist-be5000
+          sudo chown -R 1000:1000 .be5000-feed dist-be5000
+
+      - name: Build BE5000 APK with official OpenWrt 25.12.5 SDK
+        run: |
+          docker run --rm --env FILE_HOST=https://mirror-03.infra.openwrt.org --env UPSTREAM_URL= -v "$PWD/.be5000-feed:/feed" -v "$PWD/dist-be5000:/artifacts" -v "$PWD/scripts/build-apk-sdk.sh:/build-apk-sdk.sh:ro" ghcr.io/openwrt/sdk:arm_cortex-a7-25.12.5 bash /build-apk-sdk.sh
+          sudo chown -R "$(id -u):$(id -g)" dist-be5000
+          find dist-be5000 -maxdepth 1 -type f -name '*.apk' -print
+
+      - name: Rename BE5000 package artifact
+        run: |
+          set -eu
+          apk="$(find dist-be5000 -maxdepth 1 -type f -name 'openwrt-presence-agent*.apk' -print -quit)"
+          test -n "$apk"
+          cp "$apk" dist-be5000/openwrt-presence-agent-be5000-arm_cortex-a7.apk
+
+      - name: Upload BE5000 APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: openwrt-presence-agent-be5000-arm_cortex-a7
+          path: dist-be5000/openwrt-presence-agent-be5000-arm_cortex-a7.apk
+          if-no-files-found: error
+
   apk:
     name: aarch64_cortex-a53 APK (OpenWrt 25.12.5)
     runs-on: ubuntu-latest
