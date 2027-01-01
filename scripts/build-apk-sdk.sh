@@ -23,3 +23,10 @@ make package/openwrt-presence-agent/compile V=s -j "$(nproc)"
 
 find bin -type f -name 'openwrt-presence-agent*.apk' -exec cp {} /artifacts/ \;
 test -n "$(find /artifacts -maxdepth 1 -type f -name 'openwrt-presence-agent*.apk' -print -quit)"
+
+# APKv3 is an ADB container, not a tar archive. Use the SDK's apk-tools
+# to extract the packaged payload for host-side ELF/ABI validation.
+package="$(find /artifacts -maxdepth 1 -type f -name 'openwrt-presence-agent*.apk' -print -quit)"
+rm -rf /artifacts/extracted
+/builder/staging_dir/host/bin/apk extract --allow-untrusted --no-chown --destination /artifacts/extracted "$package"
+test -s /artifacts/extracted/usr/bin/openwrt-presence-agent
