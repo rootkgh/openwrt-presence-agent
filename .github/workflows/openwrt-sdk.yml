@@ -55,38 +55,51 @@ jobs:
         id: sdk_cache
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/openwrt-sdk-airoha-an7581_gcc-15.3.0_musl.Linux-x86_64.tar.zst
-          key: openwrt-airoha-an7581-sdk-416e8d67dff51d2bf06494817add3b86cbf3b76550c0068a7670ec6cdba4ad5f
+          path: |
+            ${{ runner.temp }}/openwrt-sdk-airoha-an7581_gcc-15.3.0_musl.Linux-x86_64.tar.zst
+            ${{ runner.temp }}/openwrt-sdk-airoha-an7581-parts/
+          key: openwrt-airoha-an7581-sdk-416e8d67dff51d2bf06494817add3b86cbf3b76550c0068a7670ec6cdba4ad5f-parts-v2
 
       - name: Download official SDK archive before build
         id: sdk_download
         if: steps.sdk_cache.outputs.cache-hit != 'true'
         env:
           SDK_ARCHIVE: ${{ runner.temp }}/openwrt-sdk-airoha-an7581_gcc-15.3.0_musl.Linux-x86_64.tar.zst
+          SDK_PARTS_DIR: ${{ runner.temp }}/openwrt-sdk-airoha-an7581-parts
         run: |
           set -euo pipefail
           url="https://downloads.cdn.openwrt.org/snapshots/targets/airoha/an7581/$(basename "$SDK_ARCHIVE")"
           expected_size=490604526
-          chunk_size=16777216
+          chunk_size=4194304
           chunk_count=$(( (expected_size + chunk_size - 1) / chunk_size ))
-          parts_dir="$(mktemp -d)"
-          export url expected_size chunk_size chunk_count parts_dir
-          echo "Downloading official SDK in $chunk_count verified byte ranges: $url"
-          seq 0 $((chunk_count - 1)) | xargs -P 4 -I '{}' bash -euo pipefail -c '
+          mkdir -p "$SDK_PARTS_DIR"
+          export url expected_size chunk_size chunk_count SDK_PARTS_DIR
+          echo "SDK size: $expected_size bytes; chunks: $chunk_count; chunk size: $chunk_size bytes"
+          echo "Reusing any complete cached chunks in $SDK_PARTS_DIR"
+          seq 0 $((chunk_count - 1)) | xargs -P 6 -I '{}' bash -euo pipefail -c '
             i="$1"
             start=$((i * chunk_size))
             end=$((start + chunk_size - 1))
             if (( end >= expected_size )); then end=$((expected_size - 1)); fi
             expected=$((end - start + 1))
-            part="$parts_dir/part-$(printf "%03d" "$i")"
-            curl --http1.1 --fail --location --silent --show-error --retry 15 --retry-all-errors --retry-delay 3 --connect-timeout 30 --max-time 1800 \
-              -H "Range: bytes=$start-$end" "$url" -o "$part"
-            actual="$(stat -c "%s" "$part")"
-            test "$actual" -eq "$expected" || { echo "Range $i size mismatch: $actual != $expected" >&2; exit 1; }
-            echo "Range $i/$chunk_count complete ($actual bytes)"
+            part="$SDK_PARTS_DIR/part-$(printf "%03d" "$i")"
+            if [[ -f "$part" ]] && [[ "$(stat -c "%s" "$part")" -eq "$expected" ]]; then
+              echo "Range $((i+1))/$chunk_count reused ($expected bytes)"
+              exit 0
+            fi
+            rm -f "$part"
+            tmp="$part.tmp"
+            echo "Range $((i+1))/$chunk_count starting: bytes=$start-$end"
+            curl --http1.1 --fail --location --silent --show-error \
+              --retry 40 --retry-all-errors --retry-delay 5 \
+              --connect-timeout 30 --max-time 1800 \
+              -H "Range: bytes=$start-$end" "$url" -o "$tmp"
+            actual="$(stat -c "%s" "$tmp")"
+            test "$actual" -eq "$expected" || { echo "Range $((i+1)) size mismatch: $actual != $expected" >&2; rm -f "$tmp"; exit 1; }
+            mv "$tmp" "$part"
+            echo "Range $((i+1))/$chunk_count complete ($actual bytes)"
           ' _ '{}'
-          cat "$parts_dir"/part-* > "$SDK_ARCHIVE"
-          rm -rf "$parts_dir"
+          cat "$SDK_PARTS_DIR"/part-* > "$SDK_ARCHIVE"
           actual_size="$(stat -c '%s' "$SDK_ARCHIVE")"
           echo "SDK archive assembled: $actual_size bytes"
           test "$actual_size" -eq "$expected_size"
