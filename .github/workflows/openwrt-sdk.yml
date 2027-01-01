@@ -70,23 +70,35 @@ jobs:
           binary="$(find . -type f -name openwrt-presence-agent -perm /111 -print -quit)"
           test -n "$binary" || { echo "Built agent ELF was not found in the SDK staging tree"; exit 1; }
           echo "Validating SDK-built executable: $binary"
-          readelf -h "$binary" | tee /tmp/w1700k-elf-header.txt
-          grep -q 'Machine:.*AArch64' /tmp/w1700k-elf-header.txt
-          readelf -l "$binary" | tee /tmp/w1700k-elf-program-headers.txt
-          if grep -q 'Requesting program interpreter' /tmp/w1700k-elf-program-headers.txt; then
-            grep -q '/lib/ld-linux-aarch64.so.1' /tmp/w1700k-elf-program-headers.txt || {
-              echo "Unexpected dynamic loader; refusing non-glibc W1700K binary"
-              exit 1
-            }
-          else
-            echo "Executable is statically linked; no ELF interpreter required."
-          fi
-          if strings "$binary" | grep -q '/lib/ld-musl-aarch64.so.1'; then
-            echo "Musl loader reference found; refusing package"
-            exit 1
-          fi
-          package="$(find bin -type f \( -name 'openwrt-presence-agent_*.ipk' -o -name 'openwrt-presence-agent-*.apk' \) -print -quit)"
+          validate_static_aarch64() {
+            candidate="$1"
+            label="$2"
+            echo "Validating $label: $candidate"
+            readelf -h "$candidate" | tee /tmp/w1700k-elf-header.txt
+            grep -q 'Machine:.*AArch64' /tmp/w1700k-elf-header.txt
+            readelf -l "$candidate" | tee /tmp/w1700k-elf-program-headers.txt
+            if grep -q 'Requesting program interpreter' /tmp/w1700k-elf-program-headers.txt; then
+              echo "Dynamic ELF interpreter found; W1700K requires the known-good static build."
+              return 1
+            fi
+            readelf -d "$candidate" | tee /tmp/w1700k-elf-dynamic.txt || true
+            if grep -q '(NEEDED)' /tmp/w1700k-elf-dynamic.txt; then
+              echo "DT_NEEDED dependency found; refusing non-static W1700K binary."
+              return 1
+            fi
+            if strings "$candidate" | grep -Eq '/lib/ld-(musl|linux)-aarch64\\.so\\.1'; then
+              echo "Dynamic loader reference found; refusing package."
+              return 1
+            fi
+            echo "$label is AArch64 and has no PT_INTERP or DT_NEEDED entries."
+          }
+          validate_static_aarch64 "$binary" "SDK-built executable"
+          package="$(find bin -type f \\( -name 'openwrt-presence-agent_*.ipk' -o -name 'openwrt-presence-agent-*.apk' \\) -print -quit)"
           test -n "$package"
+          package_binary="$(mktemp)"
+          tar -xOf "$package" data.tar.gz | tar -xzOf - ./usr/bin/openwrt-presence-agent > "$package_binary"
+          test -s "$package_binary"
+          validate_static_aarch64 "$package_binary" "packaged executable"
           mkdir -p "$GITHUB_WORKSPACE/dist-w1700k"
           cp "$package" "$GITHUB_WORKSPACE/dist-w1700k/"
           echo "Built and validated package: $package"
