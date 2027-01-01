@@ -202,7 +202,7 @@ jobs:
               echo "DT_NEEDED dependency found; refusing non-static W1700K binary."
               return 1
             fi
-            if strings "$candidate" | grep -Eq '/lib/ld-(musl|linux)-aarch64\\.so\\.1'; then
+            if strings "$candidate" | grep -Eq '/lib/ld-(musl|linux)-aarch64\.so\.1'; then
               echo "Dynamic loader reference found; refusing package."
               return 1
             fi
