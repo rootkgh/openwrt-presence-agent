@@ -142,14 +142,14 @@ type pendingDeparture struct {
 }
 
 type client struct {
-	ID          string
-	Hostname    string
-	IPAddress   string
+	ID           string
+	Hostname     string
+	IPAddress    string
 	MetadataOnly bool
-	State       protocol.PresenceState
-	Connections map[string]protocol.Connection
-	FirstSeenAt time.Time
-	LastSeenAt  time.Time
+	State        protocol.PresenceState
+	Connections  map[string]protocol.Connection
+	FirstSeenAt  time.Time
+	LastSeenAt   time.Time
 }
 
 func New(l Limits) (*Engine, error) {
