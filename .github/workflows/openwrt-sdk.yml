@@ -67,19 +67,19 @@ jobs:
           set -euo pipefail
           url="https://downloads.cdn.openwrt.org/snapshots/targets/airoha/an7581/$(basename "$SDK_ARCHIVE")"
           expected_size=490604526
-          chunk_size=33554432
+          chunk_size=16777216
           chunk_count=$(( (expected_size + chunk_size - 1) / chunk_size ))
           parts_dir="$(mktemp -d)"
           export url expected_size chunk_size chunk_count parts_dir
           echo "Downloading official SDK in $chunk_count verified byte ranges: $url"
-          seq 0 $((chunk_count - 1)) | xargs -P 8 -I '{}' bash -euo pipefail -c '
+          seq 0 $((chunk_count - 1)) | xargs -P 4 -I '{}' bash -euo pipefail -c '
             i="$1"
             start=$((i * chunk_size))
             end=$((start + chunk_size - 1))
             if (( end >= expected_size )); then end=$((expected_size - 1)); fi
             expected=$((end - start + 1))
             part="$parts_dir/part-$(printf "%03d" "$i")"
-            curl --fail --location --silent --show-error --retry 10 --retry-all-errors --retry-delay 3 --connect-timeout 30 --max-time 1800 \
+            curl --http1.1 --fail --location --silent --show-error --retry 15 --retry-all-errors --retry-delay 3 --connect-timeout 30 --max-time 1800 \
               -H "Range: bytes=$start-$end" "$url" -o "$part"
             actual="$(stat -c "%s" "$part")"
             test "$actual" -eq "$expected" || { echo "Range $i size mismatch: $actual != $expected" >&2; exit 1; }
