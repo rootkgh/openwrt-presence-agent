@@ -1,3 +1,4 @@
+# Re-run W1700K package validation with the APKv3 extraction fix.
 name: OpenWrt Package
 
 on:
