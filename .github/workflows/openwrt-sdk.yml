@@ -56,7 +56,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/openwrt-sdk-airoha-an7581_gcc-15.3.0_musl.Linux-x86_64.tar.zst
-          key: openwrt-airoha-an7581-sdk-e50eddff7625667f3a110abea0e3828c6a3a7764d5de752442f3a4d432bd2c2b
+          key: openwrt-airoha-an7581-sdk-416e8d67dff51d2bf06494817add3b86cbf3b76550c0068a7670ec6cdba4ad5f
 
       - name: Download official SDK archive before build
         id: sdk_download
@@ -66,9 +66,30 @@ jobs:
         run: |
           set -euo pipefail
           url="https://downloads.cdn.openwrt.org/snapshots/targets/airoha/an7581/$(basename "$SDK_ARCHIVE")"
-          echo "Downloading official Airoha AN7581 SDK archive: $url"
-          wget --tries=5 --timeout=60 --waitretry=10 --progress=dot:giga "$url" -O "$SDK_ARCHIVE"
-          echo "SDK archive downloaded: $(stat -c '%s' "$SDK_ARCHIVE") bytes"
+          expected_size=490604526
+          chunk_size=33554432
+          chunk_count=$(( (expected_size + chunk_size - 1) / chunk_size ))
+          parts_dir="$(mktemp -d)"
+          export url expected_size chunk_size parts_dir
+          echo "Downloading official SDK in $chunk_count verified byte ranges: $url"
+          seq 0 $((chunk_count - 1)) | xargs -P 8 -I '{}' bash -euo pipefail -c '
+            i="$1"
+            start=$((i * chunk_size))
+            end=$((start + chunk_size - 1))
+            if (( end >= expected_size )); then end=$((expected_size - 1)); fi
+            expected=$((end - start + 1))
+            part="$parts_dir/part-$(printf "%03d" "$i")"
+            curl --fail --location --silent --show-error --retry 10 --retry-all-errors --retry-delay 3 --connect-timeout 30 --max-time 1800 \
+              -H "Range: bytes=$start-$end" "$url" -o "$part"
+            actual="$(stat -c "%s" "$part")"
+            test "$actual" -eq "$expected" || { echo "Range $i size mismatch: $actual != $expected" >&2; exit 1; }
+            echo "Range $i/$chunk_count complete ($actual bytes)"
+          ' _ '{}'
+          cat "$parts_dir"/part-* > "$SDK_ARCHIVE"
+          rm -rf "$parts_dir"
+          actual_size="$(stat -c '%s' "$SDK_ARCHIVE")"
+          echo "SDK archive assembled: $actual_size bytes"
+          test "$actual_size" -eq "$expected_size"
 
       - name: Verify SDK archive SHA256
         id: sdk_verify
@@ -76,7 +97,7 @@ jobs:
           SDK_ARCHIVE: ${{ runner.temp }}/openwrt-sdk-airoha-an7581_gcc-15.3.0_musl.Linux-x86_64.tar.zst
         run: |
           set -euo pipefail
-          expected="e50eddff7625667f3a110abea0e3828c6a3a7764d5de752442f3a4d432bd2c2b"
+          expected="416e8d67dff51d2bf06494817add3b86cbf3b76550c0068a7670ec6cdba4ad5f"
           actual="$(sha256sum "$SDK_ARCHIVE" | awk '{print $1}')"
           echo "Expected SHA256: $expected"
           echo "Actual SHA256:   $actual"
