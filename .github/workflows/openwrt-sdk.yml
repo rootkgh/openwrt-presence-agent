@@ -1,6 +1,20 @@
 name: OpenWrt Package
 
 on:
+  push:
+    branches:
+      - feature/shared-dhcp-wifi-only
+    paths:
+      - ".github/workflows/openwrt-sdk.yml"
+      - "cmd/**"
+      - "internal/**"
+      - "pkg/**"
+      - "go.mod"
+      - "go.sum"
+      - "packaging/openwrt/**"
+      - "scripts/build-ipk.sh"
+      - "scripts/build-apk-sdk.sh"
+      - "scripts/prepare-openwrt-feed.sh"
   pull_request:
     paths:
       - ".github/workflows/openwrt-sdk.yml"
@@ -97,6 +111,7 @@ jobs:
           if-no-files-found: error
 
   be5000-apk:
+    if: github.event_name != 'push'
     name: BE5000 ARMv7 APK (OpenWrt 25.12.5)
     runs-on: ubuntu-latest
     steps:
