@@ -125,11 +125,20 @@ jobs:
             grep -q '/lib/ld-linux-aarch64.so.1' /tmp/w1700k-elf.txt
           fi
 
+      - name: Rename W1700K package artifact
+        run: |
+          set -eu
+          package="$(find dist-w1700k -maxdepth 1 -type f \\( -name 'openwrt-presence-agent*.apk' -o -name 'openwrt-presence-agent*.ipk' \\) -print -quit)"
+          test -n "$package"
+          extension="${package##*.}"
+          cp "$package" "dist-w1700k/openwrt-presence-agent-w1700k-airoha-an7581.${extension}"
+          find dist-w1700k -maxdepth 1 -type f -print
+
       - name: Upload W1700K package
         uses: actions/upload-artifact@v7
         with:
           name: openwrt-presence-agent-w1700k-airoha-an7581
-          path: dist-w1700k/*
+          path: dist-w1700k/openwrt-presence-agent-w1700k-airoha-an7581.*
           if-no-files-found: error
 
   be5000-apk:
