@@ -62,7 +62,7 @@ jobs:
           persist-credentials: false
 
       - name: Prepare immutable package feed
-        run: scripts/prepare-openwrt-feed.sh .be5000-feed 0.0.0-ci "$GITHUB_SHA"
+        run: scripts/prepare-openwrt-feed.sh .be5000-feed 0.0.0_git "$GITHUB_SHA"
 
       - name: Prepare output directory
         run: |
@@ -99,7 +99,7 @@ jobs:
           persist-credentials: false
 
       - name: Prepare immutable package feed
-        run: scripts/prepare-openwrt-feed.sh .openwrt-feed 0.0.0-ci "$GITHUB_SHA"
+        run: scripts/prepare-openwrt-feed.sh .openwrt-feed 0.0.0_git "$GITHUB_SHA"
 
       - name: Prepare output directory
         run: |
