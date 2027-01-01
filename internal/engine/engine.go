@@ -498,6 +498,9 @@ func (e *Engine) ReconcileSource(
 			c = &client{
 				ID: id, Connections: make(map[string]protocol.Connection), FirstSeenAt: at,
 			}
+			if metadata, ok := e.clientMetadata[id]; ok {
+				c.Hostname, c.IPAddress = metadata.Hostname, metadata.IPAddress
+			}
 			e.clients[id] = c
 		}
 		c.MetadataOnly = false
