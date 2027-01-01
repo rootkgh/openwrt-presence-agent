@@ -34,11 +34,7 @@ permissions:
 
 jobs:
   w1700k-apk:
-    env:
-      W1700K_SDK_IMAGE: ghcr.io/openwrt/sdk:airoha-an7581-SNAPSHOT
-      W1700K_CONTAINER: w1700k-sdk-${{ github.run_id }}-${{ github.run_attempt }}
-    # Avoid building the same W1700K package on both push and pull_request.
-    # Push is the canonical package build; PRs still build BE5000 for validation.
+    # Push is the canonical W1700K build; PRs validate BE5000 and application CI.
     if: github.event_name != 'pull_request'
     concurrency:
       group: w1700k-apk-${{ github.ref_name }}
@@ -46,137 +42,28 @@ jobs:
     name: W1700K Airoha AN7581 SDK (official snapshot)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - name: Checkout source
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Prepare immutable package feed
+        id: feed_prepare
         run: scripts/prepare-openwrt-feed.sh .w1700k-feed 0.0.0_git "$GITHUB_SHA"
 
-      # Use the official SDK container directly and keep it alive across steps.
-      # This exposes SDK bootstrap, feeds, configuration, checks and compilation
-      # as separate Actions steps instead of one opaque composite-action step.
-      - name: Pull official Airoha AN7581 SDK image
-        id: sdk_pull
-        timeout-minutes: 10
+      # This is the exact pinned SDK action used by the successful Dec 29 build.
+      # Keep V=s so its internal download/configure/compile output remains visible.
+      - name: Build APK with proven official OpenWrt Airoha AN7581 SDK
+        id: sdk_build
+        uses: openwrt/gh-action-sdk@f5813d30eeef3534b58ac7e79c5d8842b6035434
+        timeout-minutes: 30
         env:
-          W1700K_SDK_IMAGE: ghcr.io/openwrt/sdk:airoha-an7581-SNAPSHOT
-        run: docker pull "$W1700K_SDK_IMAGE"
-
-      - name: Start persistent Airoha SDK container
-        id: sdk_container
-        env:
-          W1700K_SDK_IMAGE: ghcr.io/openwrt/sdk:airoha-an7581-SNAPSHOT
-        run: |
-          set -euo pipefail
-          sudo chown -R 1000:1000 .w1700k-feed "$GITHUB_WORKSPACE"
-          docker create --name "$W1700K_CONTAINER" \
-            --volume "$GITHUB_WORKSPACE/.w1700k-feed:/feed" \
-            --volume "$GITHUB_WORKSPACE:/artifacts" \
-            "$W1700K_SDK_IMAGE" bash -c 'sleep infinity'
-          docker start "$W1700K_CONTAINER"
-
-      - name: Download and extract official Airoha SDK
-        id: sdk_setup
-        timeout-minutes: 25
-        run: |
-          set -euo pipefail
-          docker exec --workdir /builder "$W1700K_CONTAINER" bash -euo pipefail -c '
-            echo "SDK image: ghcr.io/openwrt/sdk:airoha-an7581-SNAPSHOT"
-            echo "SDK setup starts"
-            if [ ! -d ./scripts ]; then
-              bash ./setup.sh
-            else
-              echo "SDK tree already exists in the container"
-            fi
-            test -x ./scripts/feeds
-            echo "SDK setup completed"
-          '
-
-      - name: Configure local presence feed
-        id: feed_config
-        run: |
-          set -euo pipefail
-          docker exec --workdir /builder "$W1700K_CONTAINER" bash -euo pipefail -c '
-            sed \
-              -e "s,https://git.openwrt.org/feed/,https://github.com/openwrt/," \
-              -e "s,https://git.openwrt.org/openwrt/,https://github.com/openwrt/," \
-              -e "s,https://git.openwrt.org/project/,https://github.com/openwrt/," \
-              feeds.conf.default > feeds.conf
-            echo "src-link presence /feed/" >> feeds.conf
-            cat feeds.conf
-          '
-
-      - name: Update OpenWrt feeds
-        id: feeds_update
-        timeout-minutes: 20
-        run: |
-          set -euo pipefail
-          docker exec --workdir /builder "$W1700K_CONTAINER" bash -euo pipefail -c '
-            ./scripts/feeds update -a
-          '
-
-      - name: Generate SDK configuration
-        id: sdk_defconfig
-        timeout-minutes: 10
-        run: |
-          set -euo pipefail
-          docker exec --workdir /builder "$W1700K_CONTAINER" bash -euo pipefail -c '
-            make defconfig
-          '
-
-      - name: Install presence package feed
-        id: feed_install
-        timeout-minutes: 10
-        run: |
-          set -euo pipefail
-          docker exec --workdir /builder "$W1700K_CONTAINER" bash -euo pipefail -c '
-            ./scripts/feeds install -p presence -f openwrt-presence-agent
-          '
-
-      - name: Download package build dependencies
-        id: package_download
-        timeout-minutes: 20
-        run: |
-          set -euo pipefail
-          docker exec --workdir /builder "$W1700K_CONTAINER" bash -euo pipefail -c '
-            make BUILD_LOG=1 IGNORE_ERRORS="" package/openwrt-presence-agent/download V=s
-          '
-
-      - name: Run OpenWrt package checks
-        id: package_check
-        timeout-minutes: 15
-        run: |
-          set -euo pipefail
-          docker exec --workdir /builder "$W1700K_CONTAINER" bash -euo pipefail -c '
-            set -o pipefail
-            make BUILD_LOG=1 IGNORE_ERRORS="" package/openwrt-presence-agent/check V=s 2>&1 | tee /tmp/w1700k-package-check.log
-            if grep -qE "HASH does not match |HASH uses deprecated hash,|HASH is missing," /tmp/w1700k-package-check.log; then
-              echo "Package source hash validation failed"
-              exit 1
-            fi
-          '
-
-      - name: Compile W1700K Airoha AN7581 package
-        id: package_compile
-        timeout-minutes: 35
-        run: |
-          set -euo pipefail
-          docker exec --workdir /builder "$W1700K_CONTAINER" bash -euo pipefail -c '
-            make BUILD_LOG=1 IGNORE_ERRORS="" CONFIG_AUTOREMOVE=y V=s -j "$(nproc)" package/openwrt-presence-agent/compile
-          '
-
-      - name: Collect SDK package output
-        id: package_collect
-        run: |
-          set -euo pipefail
-          docker exec --workdir /builder "$W1700K_CONTAINER" bash -euo pipefail -c '
-            test -d bin
-            rm -rf /artifacts/bin
-            cp -a bin /artifacts/bin
-            find /artifacts/bin -type f -name "openwrt-presence-agent-*.apk" -print
-          '
+          ARCH: airoha-an7581-SNAPSHOT
+          FEED_DIR: ${{ github.workspace }}/.w1700k-feed
+          FEEDNAME: presence
+          PACKAGES: openwrt-presence-agent
+          V: s
 
       - name: Validate W1700K package is static AArch64
         id: static_validate
@@ -202,7 +89,7 @@ jobs:
               echo "DT_NEEDED dependency found; refusing non-static W1700K binary."
               return 1
             fi
-            if strings "$candidate" | grep -Eq '/lib/ld-(musl|linux)-aarch64\.so\.1'; then
+            if strings "$candidate" | grep -Eq '/lib/ld-(musl|linux)-aarch64[.]so[.]1'; then
               echo "Dynamic loader reference found; refusing package."
               return 1
             fi
@@ -217,6 +104,7 @@ jobs:
           echo "Built and validated package: $package"
 
       - name: Rename W1700K package artifact
+        id: artifact_rename
         run: |
           set -eu
           package="$(find dist-w1700k -maxdepth 1 -type f \\( -name 'openwrt-presence-agent*.apk' -o -name 'openwrt-presence-agent*.ipk' \\) -print -quit)"
@@ -236,42 +124,23 @@ jobs:
       - name: Write W1700K build stage summary
         if: always()
         env:
-          SDK_PULL: ${{ steps.sdk_pull.outcome }}
-          SDK_CONTAINER: ${{ steps.sdk_container.outcome }}
-          SDK_SETUP: ${{ steps.sdk_setup.outcome }}
-          FEED_CONFIG: ${{ steps.feed_config.outcome }}
-          FEEDS_UPDATE: ${{ steps.feeds_update.outcome }}
-          SDK_DEFCONFIG: ${{ steps.sdk_defconfig.outcome }}
-          FEED_INSTALL: ${{ steps.feed_install.outcome }}
-          PACKAGE_DOWNLOAD: ${{ steps.package_download.outcome }}
-          PACKAGE_CHECK: ${{ steps.package_check.outcome }}
-          PACKAGE_COMPILE: ${{ steps.package_compile.outcome }}
-          PACKAGE_COLLECT: ${{ steps.package_collect.outcome }}
+          FEED_PREPARE: ${{ steps.feed_prepare.outcome }}
+          SDK_BUILD: ${{ steps.sdk_build.outcome }}
           STATIC_VALIDATE: ${{ steps.static_validate.outcome }}
+          ARTIFACT_RENAME: ${{ steps.artifact_rename.outcome }}
           ARTIFACT_UPLOAD: ${{ steps.artifact_upload.outcome }}
         run: |
           {
             echo "## W1700K Airoha AN7581 build stages"
             echo "| Stage | Result |"
             echo "|---|---|"
-            echo "| Pull official SDK image | $SDK_PULL |"
-            echo "| Start persistent SDK container | $SDK_CONTAINER |"
-            echo "| Download and extract SDK | $SDK_SETUP |"
-            echo "| Configure local feed | $FEED_CONFIG |"
-            echo "| Update OpenWrt feeds | $FEEDS_UPDATE |"
-            echo "| Generate SDK config | $SDK_DEFCONFIG |"
-            echo "| Install package feed | $FEED_INSTALL |"
-            echo "| Download package dependencies | $PACKAGE_DOWNLOAD |"
-            echo "| Package checks | $PACKAGE_CHECK |"
-            echo "| Compile package | $PACKAGE_COMPILE |"
-            echo "| Collect package output | $PACKAGE_COLLECT |"
+            echo "| Checkout | ${{ steps.feed_prepare.outcome == 'success' && 'success' || 'see checkout step' }} |"
+            echo "| Prepare immutable feed | $FEED_PREPARE |"
+            echo "| Proven official SDK action (V=s) | $SDK_BUILD |"
             echo "| Static AArch64 validation | $STATIC_VALIDATE |"
-            echo "| Upload APK artifact | $ARTIFACT_UPLOAD |"
+            echo "| Rename artifact | $ARTIFACT_RENAME |"
+            echo "| Upload APK | $ARTIFACT_UPLOAD |"
           } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Remove persistent SDK container
-        if: always()
-        run: docker rm -f "$W1700K_CONTAINER" || true
 
   be5000-apk:
     if: github.event_name != 'push'
