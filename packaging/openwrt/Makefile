@@ -24,6 +24,11 @@ GO_PKG_LDFLAGS_X:=main.version=$(PKG_VERSION)
 include $(INCLUDE_DIR)/package.mk
 include $(TOPDIR)/feeds/packages/lang/golang/golang-package.mk
 
+# W1700K vendor firmware uses glibc. Build a fully static Go executable
+# so the agent does not depend on either musl or glibc's dynamic loader.
+GO_PKG_TARGET_VARS += CGO_ENABLED=0
+GO_PKG_DEFAULT_LDFLAGS:=
+
 define Package/openwrt-presence-agent
   SECTION:=net
   CATEGORY:=Network
