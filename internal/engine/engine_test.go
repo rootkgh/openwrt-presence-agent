@@ -608,7 +608,7 @@ func TestDHCPMetadataDoesNotChangePresenceOrEraseKnownValues(t *testing.T) {
 		client.Hostname != "" || client.IPAddress != "192.168.1.139" {
 		t.Fatalf("unexpected client after hostname removal: %#v", client)
 	}
-	e.UpdateClientMetadata(map[string]protocol.ClientMetadata{}) 
+	e.UpdateClientMetadata(map[string]protocol.ClientMetadata{})
 	client, ok = e.Client(id)
 	if !ok {
 		t.Fatal("client missing")
