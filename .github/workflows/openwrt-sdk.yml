@@ -70,7 +70,7 @@ jobs:
           chunk_size=33554432
           chunk_count=$(( (expected_size + chunk_size - 1) / chunk_size ))
           parts_dir="$(mktemp -d)"
-          export url expected_size chunk_size parts_dir
+          export url expected_size chunk_size chunk_count parts_dir
           echo "Downloading official SDK in $chunk_count verified byte ranges: $url"
           seq 0 $((chunk_count - 1)) | xargs -P 8 -I '{}' bash -euo pipefail -c '
             i="$1"
