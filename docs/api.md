@@ -70,3 +70,8 @@ change, or sequence gap. Filtering and mutation operations are not exposed.
 
 Endpoint and response definitions are in `api/openapi.yaml`; reusable snapshot,
 client, connection, and event payloads are in `api/protocol.schema.json`.
+
+
+## DHCP metadata
+
+The agent reads the dnsmasq lease file independently of Wi-Fi presence observation. The default refresh interval is 30 seconds. Each client includes `hostname` and `ip_address` strings; unavailable values are empty strings. A missing lease file is normal on a secondary AP and does not affect Wi-Fi presence. A DHCP-only lease is exposed as an `absent` client on that AP (never as present), allowing the DHCP-serving AP to supply names for clients associated with another AP. Each successful lease-file read is authoritative for that agent: expired leases clear old metadata and remove metadata-only clients. The Home Assistant integration uses W1700K as the naming authority, so empty metadata from BE5000 cannot replace it.

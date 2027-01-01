@@ -22,6 +22,11 @@ type Connection struct {
 	Stale          bool      `json:"stale,omitempty"`
 }
 
+type ClientMetadata struct {
+	Hostname  string
+	IPAddress string
+}
+
 type Client struct {
 	ID          string        `json:"id"`
 	State       PresenceState `json:"state"`
@@ -29,6 +34,8 @@ type Client struct {
 	Connections []Connection  `json:"connections"`
 	FirstSeenAt time.Time     `json:"first_seen_at"`
 	LastSeenAt  time.Time     `json:"last_seen_at"`
+	Hostname    string        `json:"hostname"`
+	IPAddress   string        `json:"ip_address"`
 }
 
 type Snapshot struct {

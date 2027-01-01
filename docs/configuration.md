@@ -13,7 +13,7 @@ on OpenWrt. The init script converts each option to an explicit daemon argument.
 | `token_file` | `/etc/openwrt-presence-agent/token` | Absolute credential path. |
 | `agent_id_file` | `/etc/openwrt-presence-agent/agent-id` | Absolute stable-ID path. |
 | `ubus_path` | `/bin/ubus` | Absolute path to the local ubus client. |
-| `hostapd_socket` | `/var/run/hostapd/global` | Absolute path to the hostapd global control socket. |
+| `hostapd_socket` | `/var/run/hostapd/global` | Absolute path to the hostapd global control socket. |\n| `dhcp_leases_file` | `/tmp/dhcp.leases` | Absolute dnsmasq lease-file path used only for hostname/IP metadata. A missing file is valid on a secondary AP. |\n| `dhcp_refresh_interval` | `30s` | `1s`–`1h`. Refreshes DHCP metadata independently of Wi-Fi discovery and presence reconciliation. |
 | `discovery_interval` | `10s` | At least one second. |
 | `command_timeout` | `5s` | At least one second. |
 | `max_command_output` | `1048576` | 4 KiB–16 MiB. |

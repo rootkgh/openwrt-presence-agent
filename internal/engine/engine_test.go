@@ -579,3 +579,59 @@ func BenchmarkReconcileSource(b *testing.B) {
 		}
 	}
 }
+
+func TestDHCPMetadataDoesNotChangePresenceOrEraseKnownValues(t *testing.T) {
+	e, err := New(Limits{MaxClients: 10, MaxSubscribers: 1, QueueSize: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Stop()
+	id := "mac:d0:04:b0:15:59:8d"
+	e.UpdateClientMetadata(map[string]protocol.ClientMetadata{
+		id: {Hostname: "phone", IPAddress: "192.168.1.139"},
+	})
+	metadataOnly, ok := e.Client(id)
+	if !ok || metadataOnly.State != protocol.StateAbsent ||
+		metadataOnly.Hostname != "phone" ||
+		metadataOnly.IPAddress != "192.168.1.139" {
+		t.Fatalf("unexpected DHCP-only client: %#v", metadataOnly)
+	}
+	at := time.Now().UTC()
+	if err := e.Associate("ubus-hostapd", "hostapd.phy0", id, at, "test"); err != nil {
+		t.Fatal(err)
+	}
+	e.UpdateClientMetadata(map[string]protocol.ClientMetadata{
+		id: {Hostname: "", IPAddress: "192.168.1.139"},
+	})
+	client, ok := e.Client(id)
+	if !ok || client.State != protocol.StatePresent ||
+		client.Hostname != "" || client.IPAddress != "192.168.1.139" {
+		t.Fatalf("unexpected client after hostname removal: %#v", client)
+	}
+	e.UpdateClientMetadata(map[string]protocol.ClientMetadata{})
+	client, ok = e.Client(id)
+	if !ok {
+		t.Fatal("client missing")
+	}
+	if client.State != protocol.StatePresent ||
+		client.Hostname != "" ||
+		client.IPAddress != "" {
+		t.Fatalf("unexpected client after authoritative empty DHCP refresh: %#v", client)
+	}
+}
+
+func TestExpiredDHCPOnlyClientIsRemovedWithoutPresenceTransition(t *testing.T) {
+	e := newTestEngine(t)
+	id := "mac:d0:04:b0:15:59:8d"
+	e.UpdateClientMetadata(map[string]protocol.ClientMetadata{
+		id: {Hostname: "phone", IPAddress: "192.168.1.139"},
+	})
+	client, ok := e.Client(id)
+	if !ok || client.State != protocol.StateAbsent {
+		t.Fatalf("unexpected DHCP-only client before lease expiry: %#v", client)
+	}
+	e.UpdateClientMetadata(map[string]protocol.ClientMetadata{})
+	if _, ok := e.Client(id); ok {
+		t.Fatal("expired DHCP-only client was retained")
+	}
+}

@@ -39,6 +39,61 @@ func (e *Engine) ApplySnapshot(value observation.Snapshot) error {
 	return e.Reconcile(value.Provider, value.Stations, value.ReceivedAt)
 }
 
+// UpdateClientMetadata refreshes DHCP-derived names and addresses without
+// affecting presence. Empty fields never erase previously known metadata.
+// UpdateClientMetadata replaces the latest DHCP lease snapshot without
+// affecting presence. Metadata-only clients remain unknown, never present.
+func (e *Engine) UpdateClientMetadata(values map[string]protocol.ClientMetadata) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	next := make(map[string]protocol.ClientMetadata, len(values))
+	for id, metadata := range values {
+		if metadata.Hostname == "" && metadata.IPAddress == "" {
+			continue
+		}
+		next[id] = metadata
+	}
+	e.clientMetadata = next
+
+	for id, current := range next {
+		existing, ok := e.clients[id]
+		if !ok {
+			if len(e.clients) >= e.limits.MaxClients {
+				continue
+			}
+			now := time.Now().UTC()
+			existing = &client{
+				ID: id, State: protocol.StateAbsent, MetadataOnly: true,
+				Connections: make(map[string]protocol.Connection),
+				FirstSeenAt: now, LastSeenAt: now,
+			}
+			e.clients[id] = existing
+		}
+		if existing.Hostname == current.Hostname && existing.IPAddress == current.IPAddress {
+			continue
+		}
+		existing.Hostname, existing.IPAddress = current.Hostname, current.IPAddress
+		e.emitLocked("client.updated", "dhcp_metadata_changed", e.publicClientLocked(existing))
+	}
+
+	for id, existing := range e.clients {
+		if _, ok := next[id]; ok {
+			continue
+		}
+		if existing.Hostname == "" && existing.IPAddress == "" {
+			continue
+		}
+		existing.Hostname, existing.IPAddress = "", ""
+		if existing.MetadataOnly {
+			delete(e.clients, id)
+			e.emitLocked("client.removed", "dhcp_lease_expired", e.publicClientLocked(existing))
+			continue
+		}
+		e.emitLocked("client.updated", "dhcp_metadata_changed", e.publicClientLocked(existing))
+	}
+}
+
 func (e *Engine) ApplySourceSnapshot(value observation.SourceSnapshot) error {
 	return e.ReconcileSource(
 		value.Provider,
@@ -66,6 +121,7 @@ type Engine struct {
 	epoch           string
 	sequence        uint64
 	clients         map[string]*client
+	clientMetadata  map[string]protocol.ClientMetadata
 	providers       map[string]protocol.Provider
 	subscribers     map[uint64]chan protocol.Event
 	nextSub         uint64
@@ -86,11 +142,14 @@ type pendingDeparture struct {
 }
 
 type client struct {
-	ID          string
-	State       protocol.PresenceState
-	Connections map[string]protocol.Connection
-	FirstSeenAt time.Time
-	LastSeenAt  time.Time
+	ID           string
+	Hostname     string
+	IPAddress    string
+	MetadataOnly bool
+	State        protocol.PresenceState
+	Connections  map[string]protocol.Connection
+	FirstSeenAt  time.Time
+	LastSeenAt   time.Time
 }
 
 func New(l Limits) (*Engine, error) {
@@ -104,6 +163,7 @@ func New(l Limits) (*Engine, error) {
 	e := &Engine{
 		epoch:          hex.EncodeToString(raw[:]),
 		clients:        make(map[string]*client),
+		clientMetadata: make(map[string]protocol.ClientMetadata),
 		providers:      make(map[string]protocol.Provider),
 		subscribers:    make(map[uint64]chan protocol.Event),
 		limits:         l,
@@ -244,8 +304,12 @@ func (e *Engine) Associate(provider, source, clientID string, at time.Time, reas
 			return fmt.Errorf("client limit reached")
 		}
 		c = &client{ID: clientID, Connections: make(map[string]protocol.Connection), FirstSeenAt: at}
+		if metadata, ok := e.clientMetadata[clientID]; ok {
+			c.Hostname, c.IPAddress = metadata.Hostname, metadata.IPAddress
+		}
 		e.clients[clientID] = c
 	}
+	c.MetadataOnly = false
 	wasPresent := c.State == protocol.StatePresent
 	id := connectionID(provider, source)
 	conn, existed := c.Connections[id]
@@ -344,6 +408,9 @@ func (e *Engine) Reconcile(provider string, stations map[string][]string, at tim
 		c, ok := e.clients[id]
 		if !ok {
 			c = &client{ID: id, Connections: make(map[string]protocol.Connection), FirstSeenAt: at}
+			if metadata, ok := e.clientMetadata[id]; ok {
+				c.Hostname, c.IPAddress = metadata.Hostname, metadata.IPAddress
+			}
 			e.clients[id] = c
 		}
 		for source := range sources {
@@ -431,8 +498,12 @@ func (e *Engine) ReconcileSource(
 			c = &client{
 				ID: id, Connections: make(map[string]protocol.Connection), FirstSeenAt: at,
 			}
+			if metadata, ok := e.clientMetadata[id]; ok {
+				c.Hostname, c.IPAddress = metadata.Hostname, metadata.IPAddress
+			}
 			e.clients[id] = c
 		}
+		c.MetadataOnly = false
 		if conn, ok := c.Connections[connection]; ok {
 			wasStale := conn.Stale
 			conn.LastSeenAt = at
@@ -639,6 +710,7 @@ func (e *Engine) snapshotLocked() protocol.Snapshot {
 func (e *Engine) publicClientLocked(c *client) protocol.Client {
 	out := protocol.Client{
 		ID: c.ID, State: c.State, FirstSeenAt: c.FirstSeenAt, LastSeenAt: c.LastSeenAt,
+		Hostname: c.Hostname, IPAddress: c.IPAddress,
 		Connections: make([]protocol.Connection, 0, len(c.Connections)),
 	}
 	present := c.State == protocol.StatePresent

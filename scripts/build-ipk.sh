@@ -74,6 +74,7 @@ Version: ${version}-1
 Architecture: ${package_arch}
 Maintainer: Theo Wilenius
 Section: net
+Depends: ubus
 Priority: optional
 License: Apache-2.0
 Description: Event-driven OpenWrt client observation service

@@ -44,26 +44,28 @@ func TestUCIDefaultsMatchBinaryDefaults(t *testing.T) {
 
 	c := Default()
 	expected := map[string]string{
-		"listen_address":       c.ListenAddress,
-		"port":                 strconv.Itoa(c.Port),
-		"token_file":           c.TokenFile,
-		"agent_id_file":        c.AgentIDFile,
-		"ubus_path":            c.UbusPath,
-		"hostapd_socket":       c.HostapdSocket,
-		"mdns_interface":       c.MDNSInterface,
-		"provider":             c.Provider,
-		"reconcile_interval":   c.ReconcileInterval.String(),
-		"discovery_interval":   c.DiscoveryInterval.String(),
-		"command_timeout":      c.CommandTimeout.String(),
-		"max_command_output":   strconv.FormatInt(c.MaxCommandOutput, 10),
-		"max_event_bytes":      strconv.Itoa(c.MaxEventBytes),
-		"max_clients":          strconv.Itoa(c.MaxClients),
-		"max_http_connections": strconv.Itoa(c.MaxHTTPConnections),
-		"provider_queue_size":  strconv.Itoa(c.ProviderQueueSize),
-		"max_stream_clients":   strconv.Itoa(c.MaxStreamClients),
-		"stream_queue_size":    strconv.Itoa(c.StreamQueueSize),
-		"log_level":            c.LogLevel,
-		"reconnect_grace":      c.ReconnectGrace.String(),
+		"listen_address":        c.ListenAddress,
+		"port":                  strconv.Itoa(c.Port),
+		"token_file":            c.TokenFile,
+		"agent_id_file":         c.AgentIDFile,
+		"ubus_path":             c.UbusPath,
+		"hostapd_socket":        c.HostapdSocket,
+		"mdns_interface":        c.MDNSInterface,
+		"provider":              c.Provider,
+		"reconcile_interval":    c.ReconcileInterval.String(),
+		"discovery_interval":    c.DiscoveryInterval.String(),
+		"command_timeout":       c.CommandTimeout.String(),
+		"max_command_output":    strconv.FormatInt(c.MaxCommandOutput, 10),
+		"max_event_bytes":       strconv.Itoa(c.MaxEventBytes),
+		"max_clients":           strconv.Itoa(c.MaxClients),
+		"max_http_connections":  strconv.Itoa(c.MaxHTTPConnections),
+		"provider_queue_size":   strconv.Itoa(c.ProviderQueueSize),
+		"max_stream_clients":    strconv.Itoa(c.MaxStreamClients),
+		"stream_queue_size":     strconv.Itoa(c.StreamQueueSize),
+		"log_level":             c.LogLevel,
+		"reconnect_grace":       c.ReconnectGrace.String(),
+		"dhcp_leases_file":      c.DHCPLeasesFile,
+		"dhcp_refresh_interval": c.DHCPRefreshInterval.String(),
 	}
 	for name, want := range expected {
 		if got := values[name]; got != want {
@@ -140,7 +142,7 @@ func TestPackagedAgentHasNoWiredDependencies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, forbidden := range []string{"arping_path", "dhcp_leases_file", "lan_interface", "wired_reconcile_interval"} {
+	for _, forbidden := range []string{"arping_path", "lan_interface", "wired_reconcile_interval"} {
 		if strings.Contains(string(configFile), forbidden) {
 			t.Errorf("UCI config still contains wired option %q", forbidden)
 		}
