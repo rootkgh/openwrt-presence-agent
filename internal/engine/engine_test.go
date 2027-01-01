@@ -591,7 +591,7 @@ func TestDHCPMetadataDoesNotChangePresenceOrEraseKnownValues(t *testing.T) {
 		id: {Hostname: "phone", IPAddress: "192.168.1.139"},
 	})
 	metadataOnly, ok := e.Client(id)
-	if !ok || metadataOnly.State != protocol.StateUnknown ||
+	if !ok || metadataOnly.State != protocol.StateAbsent ||
 		metadataOnly.Hostname != "phone" ||
 		metadataOnly.IPAddress != "192.168.1.139" {
 		t.Fatalf("unexpected DHCP-only client: %#v", metadataOnly)
@@ -621,7 +621,7 @@ func TestExpiredDHCPOnlyClientIsRemovedWithoutPresenceTransition(t *testing.T) {
 		id: {Hostname: "phone", IPAddress: "192.168.1.139"},
 	})
 	client, ok := e.Client(id)
-	if !ok || client.State != protocol.StateUnknown {
+	if !ok || client.State != protocol.StateAbsent {
 		t.Fatalf("unexpected DHCP-only client before lease expiry: %#v", client)
 	}
 	e.UpdateClientMetadata(map[string]protocol.ClientMetadata{})
