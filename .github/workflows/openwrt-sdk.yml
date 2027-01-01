@@ -34,12 +34,11 @@ permissions:
 
 jobs:
   w1700k-apk:
-    # Push is the canonical W1700K build; PRs validate BE5000 and application CI.
     if: github.event_name != 'pull_request'
     concurrency:
       group: w1700k-apk-${{ github.ref_name }}
       cancel-in-progress: true
-    name: W1700K Airoha AN7581 SDK (official snapshot)
+    name: W1700K Airoha AN7581 SDK (pre-downloaded official snapshot)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source
@@ -52,26 +51,68 @@ jobs:
         id: feed_prepare
         run: scripts/prepare-openwrt-feed.sh .w1700k-feed 0.0.0_git "$GITHUB_SHA"
 
-      # This is the exact pinned SDK action used by the successful Dec 29 build.
-      # Keep V=s so its internal download/configure/compile output remains visible.
-      - name: Build APK with proven official OpenWrt Airoha AN7581 SDK
-        id: sdk_build
-        uses: openwrt/gh-action-sdk@f5813d30eeef3534b58ac7e79c5d8842b6035434
-        timeout-minutes: 30
+      - name: Restore official Airoha AN7581 SDK archive cache
+        id: sdk_cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/openwrt-sdk-airoha-an7581_gcc-15.3.0_musl.Linux-x86_64.tar.zst
+          key: openwrt-airoha-an7581-sdk-e50eddff7625667f3a110abea0e3828c6a3a7764d5de752442f3a4d432bd2c2b
+
+      - name: Download official SDK archive before build
+        id: sdk_download
+        if: steps.sdk_cache.outputs.cache-hit != 'true'
         env:
-          ARCH: airoha-an7581-SNAPSHOT
-          FEED_DIR: ${{ github.workspace }}/.w1700k-feed
-          FEEDNAME: presence
-          PACKAGES: openwrt-presence-agent
-          V: s
+          SDK_ARCHIVE: ${{ runner.temp }}/openwrt-sdk-airoha-an7581_gcc-15.3.0_musl.Linux-x86_64.tar.zst
+        run: |
+          set -euo pipefail
+          url="https://downloads.cdn.openwrt.org/snapshots/targets/airoha/an7581/$(basename "$SDK_ARCHIVE")"
+          echo "Downloading official Airoha AN7581 SDK archive: $url"
+          wget --tries=5 --timeout=60 --waitretry=10 --progress=dot:giga "$url" -O "$SDK_ARCHIVE"
+          echo "SDK archive downloaded: $(stat -c '%s' "$SDK_ARCHIVE") bytes"
+
+      - name: Verify SDK archive SHA256
+        id: sdk_verify
+        env:
+          SDK_ARCHIVE: ${{ runner.temp }}/openwrt-sdk-airoha-an7581_gcc-15.3.0_musl.Linux-x86_64.tar.zst
+        run: |
+          set -euo pipefail
+          expected="e50eddff7625667f3a110abea0e3828c6a3a7764d5de752442f3a4d432bd2c2b"
+          actual="$(sha256sum "$SDK_ARCHIVE" | awk '{print $1}')"
+          echo "Expected SHA256: $expected"
+          echo "Actual SHA256:   $actual"
+          test "$actual" = "$expected"
+
+      - name: Prepare SDK output directory
+        run: |
+          mkdir -p dist-w1700k
+          sudo chown -R 1000:1000 .w1700k-feed dist-w1700k
+
+      # Use the exact official SDK image selected by the previously successful
+      # gh-action-sdk build. The archive is already downloaded and verified above.
+      - name: Build APK using pre-downloaded official SDK
+        id: sdk_build
+        env:
+          SDK_ARCHIVE: ${{ runner.temp }}/openwrt-sdk-airoha-an7581_gcc-15.3.0_musl.Linux-x86_64.tar.zst
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            --env FEEDNAME=presence \
+            --env PACKAGES=openwrt-presence-agent \
+            --env V=s \
+            --volume "$SDK_ARCHIVE:/tmp/openwrt-sdk.tar.zst:ro" \
+            --volume "$GITHUB_WORKSPACE/.w1700k-feed:/feed" \
+            --volume "$GITHUB_WORKSPACE/dist-w1700k:/artifacts" \
+            --volume "$GITHUB_WORKSPACE/scripts/build-apk-sdk.sh:/build-apk-sdk.sh:ro" \
+            ghcr.io/openwrt/sdk:airoha-an7581-SNAPSHOT \
+            bash -lc 'tar xf /tmp/openwrt-sdk.tar.zst --strip=1 --no-same-owner -C /builder && bash /build-apk-sdk.sh'
 
       - name: Validate W1700K package is static AArch64
         id: static_validate
         shell: bash
         run: |
           set -euo pipefail
-          package="$(find bin -type f -name 'openwrt-presence-agent-*.apk' -print -quit)"
-          test -n "$package" || { echo "W1700K APK was not produced by the Airoha SDK action"; exit 1; }
+          package="$(find dist-w1700k -maxdepth 1 -type f -name 'openwrt-presence-agent-*.apk' -print -quit)"
+          test -n "$package" || { echo "W1700K APK was not produced by the Airoha SDK build"; exit 1; }
           test -s "$package"
           validate_static_aarch64() {
             candidate="$1"
@@ -99,18 +140,15 @@ jobs:
           tar -xOf "$package" data.tar.gz | tar -xzOf - ./usr/bin/openwrt-presence-agent > "$package_binary"
           test -s "$package_binary"
           validate_static_aarch64 "$package_binary" "packaged executable"
-          mkdir -p "$GITHUB_WORKSPACE/dist-w1700k"
-          cp "$package" "$GITHUB_WORKSPACE/dist-w1700k/"
           echo "Built and validated package: $package"
 
       - name: Rename W1700K package artifact
         id: artifact_rename
         run: |
           set -eu
-          package="$(find dist-w1700k -maxdepth 1 -type f \\( -name 'openwrt-presence-agent*.apk' -o -name 'openwrt-presence-agent*.ipk' \\) -print -quit)"
+          package="$(find dist-w1700k -maxdepth 1 -type f -name 'openwrt-presence-agent-*.apk' -print -quit)"
           test -n "$package"
-          extension="${package##*.}"
-          cp "$package" "dist-w1700k/openwrt-presence-agent-w1700k-airoha-an7581.${extension}"
+          cp "$package" dist-w1700k/openwrt-presence-agent-w1700k-airoha-an7581.apk
           find dist-w1700k -maxdepth 1 -type f -print
 
       - name: Upload W1700K package
@@ -118,13 +156,16 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: openwrt-presence-agent-w1700k-airoha-an7581
-          path: dist-w1700k/openwrt-presence-agent-w1700k-airoha-an7581.*
+          path: dist-w1700k/openwrt-presence-agent-w1700k-airoha-an7581.apk
           if-no-files-found: error
 
       - name: Write W1700K build stage summary
         if: always()
         env:
           FEED_PREPARE: ${{ steps.feed_prepare.outcome }}
+          SDK_CACHE: ${{ steps.sdk_cache.outputs.cache-hit }}
+          SDK_DOWNLOAD: ${{ steps.sdk_download.outcome }}
+          SDK_VERIFY: ${{ steps.sdk_verify.outcome }}
           SDK_BUILD: ${{ steps.sdk_build.outcome }}
           STATIC_VALIDATE: ${{ steps.static_validate.outcome }}
           ARTIFACT_RENAME: ${{ steps.artifact_rename.outcome }}
@@ -134,9 +175,11 @@ jobs:
             echo "## W1700K Airoha AN7581 build stages"
             echo "| Stage | Result |"
             echo "|---|---|"
-            echo "| Checkout | ${{ steps.feed_prepare.outcome == 'success' && 'success' || 'see checkout step' }} |"
             echo "| Prepare immutable feed | $FEED_PREPARE |"
-            echo "| Proven official SDK action (V=s) | $SDK_BUILD |"
+            echo "| SDK cache hit | ${SDK_CACHE:-unknown} |"
+            echo "| SDK download | ${SDK_DOWNLOAD:-skipped (cache hit)} |"
+            echo "| SDK SHA256 verification | $SDK_VERIFY |"
+            echo "| Build with pre-downloaded SDK | $SDK_BUILD |"
             echo "| Static AArch64 validation | $STATIC_VALIDATE |"
             echo "| Rename artifact | $ARTIFACT_RENAME |"
             echo "| Upload APK | $ARTIFACT_UPLOAD |"
