@@ -64,7 +64,7 @@ func (e *Engine) UpdateClientMetadata(values map[string]protocol.ClientMetadata)
 			}
 			now := time.Now().UTC()
 			existing = &client{
-				ID: id, State: protocol.StateUnknown, MetadataOnly: true,
+				ID: id, State: protocol.StateAbsent, MetadataOnly: true,
 				Connections: make(map[string]protocol.Connection),
 				FirstSeenAt: now, LastSeenAt: now,
 			}
