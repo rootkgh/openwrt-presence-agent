@@ -71,9 +71,9 @@ jobs:
         run: |
           set -euo pipefail
           sudo chown -R 1000:1000 .w1700k-feed "$GITHUB_WORKSPACE"
-          docker create --name "$W1700K_CONTAINER" \\
-            --volume "$GITHUB_WORKSPACE/.w1700k-feed:/feed" \\
-            --volume "$GITHUB_WORKSPACE:/artifacts" \\
+          docker create --name "$W1700K_CONTAINER" \
+            --volume "$GITHUB_WORKSPACE/.w1700k-feed:/feed" \
+            --volume "$GITHUB_WORKSPACE:/artifacts" \
             "$W1700K_SDK_IMAGE" bash -c 'sleep infinity'
           docker start "$W1700K_CONTAINER"
 
@@ -99,10 +99,10 @@ jobs:
         run: |
           set -euo pipefail
           docker exec --workdir /builder "$W1700K_CONTAINER" bash -euo pipefail -c '
-            sed \\
-              -e "s,https://git.openwrt.org/feed/,https://github.com/openwrt/," \\
-              -e "s,https://git.openwrt.org/openwrt/,https://github.com/openwrt/," \\
-              -e "s,https://git.openwrt.org/project/,https://github.com/openwrt/," \\
+            sed \
+              -e "s,https://git.openwrt.org/feed/,https://github.com/openwrt/," \
+              -e "s,https://git.openwrt.org/openwrt/,https://github.com/openwrt/," \
+              -e "s,https://git.openwrt.org/project/,https://github.com/openwrt/," \
               feeds.conf.default > feeds.conf
             echo "src-link presence /feed/" >> feeds.conf
             cat feeds.conf
