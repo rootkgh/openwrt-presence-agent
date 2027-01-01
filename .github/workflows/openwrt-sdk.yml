@@ -70,16 +70,8 @@ jobs:
 
       - name: Build APK with official OpenWrt 25.12.5 SDK
         run: |
-          docker run --rm \\
-            --env FILE_HOST=https://mirror-03.infra.openwrt.org \\
-            --env UPSTREAM_URL= \\
-            -v "$PWD/.openwrt-feed:/feed" \\
-            -v "$PWD/dist-apk:/artifacts" \\
-            -v "$PWD/scripts/build-apk-sdk.sh:/build-apk-sdk.sh:ro" \\
-            ghcr.io/openwrt/sdk:aarch64_cortex-a53-25.12.5 \\
-            bash /build-apk-sdk.sh
+          docker run --rm --env FILE_HOST=https://mirror-03.infra.openwrt.org --env UPSTREAM_URL= -v "$PWD/.openwrt-feed:/feed" -v "$PWD/dist-apk:/artifacts" -v "$PWD/scripts/build-apk-sdk.sh:/build-apk-sdk.sh:ro" ghcr.io/openwrt/sdk:aarch64_cortex-a53-25.12.5 bash /build-apk-sdk.sh
           sudo chown -R "$(id -u):$(id -g)" dist-apk
-
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
