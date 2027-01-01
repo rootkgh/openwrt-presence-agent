@@ -151,6 +151,7 @@ jobs:
             --volume "$GITHUB_WORKSPACE/scripts/build-apk-sdk.sh:/build-apk-sdk.sh:ro" \
             ghcr.io/openwrt/sdk:airoha-an7581-SNAPSHOT \
             bash -lc 'tar xf /tmp/openwrt-sdk.tar.zst --strip=1 --no-same-owner -C /builder && bash /build-apk-sdk.sh'
+          sudo chown -R "$(id -u):$(id -g)" dist-w1700k
 
       - name: Validate W1700K package is static AArch64
         id: static_validate
